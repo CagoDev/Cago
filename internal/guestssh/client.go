@@ -51,55 +51,54 @@ func GenerateKey() (KeyPair, error) {
 // that differs from the recorded one.
 var ErrHostKeyMismatch = errors.New("host key does not match the recorded key")
 
+// ErrNoKnownHostKey is returned by Connect when Config.KnownHostKey is empty.
+// The VM's host key is generated and recorded when the VM is created, so a
+// connection without it is never trusted.
+var ErrNoKnownHostKey = errors.New("no recorded host key for the VM")
+
 // Config holds what Connect needs to authenticate both ends.
 type Config struct {
 	// PrivateKey is the client's private key as an OpenSSH PEM block.
 	PrivateKey []byte
 	// KnownHostKey is the VM's recorded host key as an authorized_keys line.
-	// When empty, any host key is accepted (trust on first use).
+	// It is required: the VM must present exactly this key.
 	KnownHostKey []byte
 }
 
 // Client is an SSH connection to a VM.
 type Client struct {
-	client  *ssh.Client
-	hostKey []byte
+	client *ssh.Client
 }
 
 // Connect performs the SSH handshake over conn, which is already connected to
 // the VM's SSH port. Connect takes ownership of conn: it is closed when
 // Connect fails or when the returned Client is closed.
 func Connect(ctx context.Context, conn net.Conn, cfg Config) (*Client, error) {
+	if len(cfg.KnownHostKey) == 0 {
+		conn.Close()
+		return nil, ErrNoKnownHostKey
+	}
 	signer, err := ssh.ParsePrivateKey(cfg.PrivateKey)
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("parse private key: %w", err)
 	}
-	var known ssh.PublicKey
-	// On first use only ed25519 is accepted, so the recorded key does not
-	// depend on x/crypto's preference order.
-	hostKeyAlgorithms := []string{ssh.KeyAlgoED25519}
-	if len(cfg.KnownHostKey) > 0 {
-		known, _, _, _, err = ssh.ParseAuthorizedKey(cfg.KnownHostKey)
-		if err != nil {
-			conn.Close()
-			return nil, fmt.Errorf("parse known host key: %w", err)
-		}
-		// Ask for the recorded key's algorithm, so a VM offering several
-		// host keys presents the recorded one.
-		hostKeyAlgorithms = []string{known.Type()}
+	known, _, _, _, err := ssh.ParseAuthorizedKey(cfg.KnownHostKey)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("parse known host key: %w", err)
 	}
-	var hostKey []byte
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
 	sc, chans, reqs, err := ssh.NewClientConn(conn, "vm", &ssh.ClientConfig{
-		User:              User,
-		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signer)},
-		HostKeyAlgorithms: hostKeyAlgorithms,
+		User: User,
+		Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)},
+		// Ask for the recorded key's algorithm, so that a VM offering several
+		// host keys presents the recorded one.
+		HostKeyAlgorithms: []string{known.Type()},
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			if known != nil && !bytes.Equal(known.Marshal(), key.Marshal()) {
+			if !bytes.Equal(known.Marshal(), key.Marshal()) {
 				return ErrHostKeyMismatch
 			}
-			hostKey = ssh.MarshalAuthorizedKey(key)
 			return nil
 		},
 	})
@@ -114,14 +113,16 @@ func Connect(ctx context.Context, conn net.Conn, cfg Config) (*Client, error) {
 		conn.Close()
 		return nil, fmt.Errorf("ssh handshake: %w", err)
 	}
-	return &Client{client: ssh.NewClient(sc, chans, reqs), hostKey: hostKey}, nil
+	return &Client{client: ssh.NewClient(sc, chans, reqs)}, nil
 }
 
-// HostKey returns the host key the VM presented, as an authorized_keys line.
-// The caller records it on first use and passes it as Config.KnownHostKey on
-// later connections.
-func (c *Client) HostKey() []byte {
-	return c.hostKey
+// SSHClient returns the underlying SSH connection, for callers that open
+// their own sessions on it, such as internal/mount. The caller must not close
+// it separately: Close on the Client closes it. Sessions opened on it are the
+// caller's responsibility, and they end when the connection is closed,
+// including when an Exec or Shell on the Client is canceled.
+func (c *Client) SSHClient() *ssh.Client {
+	return c.client
 }
 
 // Close closes the connection.

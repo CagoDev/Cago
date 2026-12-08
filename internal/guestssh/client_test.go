@@ -43,10 +43,13 @@ func dial(t *testing.T, srv *testServer, keys guestssh.KeyPair, knownHostKey []b
 	return c, err
 }
 
-// mustConnect is connect for tests that expect the connection to succeed.
+// mustConnect connects to a new server running h, which presents the
+// recorded host key, and fails the test if that does not succeed.
 func mustConnect(t *testing.T, h handler) (*guestssh.Client, *testServer) {
 	t.Helper()
-	c, srv, err := connect(t, h, nil)
+	keys := mustGenerateKey(t)
+	srv := newTestServer(t, keys.AuthorizedKey, h)
+	c, err := dial(t, srv, keys, srv.hostKey())
 	if err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
@@ -74,11 +77,14 @@ func TestConnectAuthenticatesAsCagoWithGeneratedKey(t *testing.T) {
 	}
 }
 
-func TestConnectWithoutKnownHostKeyReportsPresentedKey(t *testing.T) {
+func TestConnectRequiresKnownHostKey(t *testing.T) {
 	t.Parallel()
-	c, srv := mustConnect(t, exitWith(0))
-	if got, want := string(c.HostKey()), string(srv.hostKey()); got != want {
-		t.Errorf("HostKey() = %q, want %q", got, want)
+	_, srv, err := connect(t, exitWith(0), nil)
+	if !errors.Is(err, guestssh.ErrNoKnownHostKey) {
+		t.Fatalf("Connect error = %v, want ErrNoKnownHostKey", err)
+	}
+	if user := srv.loggedUser(); user != "" {
+		t.Errorf("server authenticated user %q, want no handshake", user)
 	}
 }
 
@@ -95,12 +101,8 @@ func TestConnectWithMatchingKnownHostKeySucceeds(t *testing.T) {
 	t.Parallel()
 	keys := mustGenerateKey(t)
 	srv := newTestServer(t, keys.AuthorizedKey, exitWith(0))
-	c, err := dial(t, srv, keys, srv.hostKey())
-	if err != nil {
+	if _, err := dial(t, srv, keys, srv.hostKey()); err != nil {
 		t.Fatalf("Connect: %v", err)
-	}
-	if got, want := string(c.HostKey()), string(srv.hostKey()); got != want {
-		t.Errorf("HostKey() = %q, want %q", got, want)
 	}
 }
 
@@ -110,10 +112,11 @@ func TestConnectStopsWhenContextIsCanceled(t *testing.T) {
 	defer silentEnd.Close()
 	conn := &readNotifyConn{Conn: clientEnd, reading: make(chan struct{})}
 	key := mustGenerateKey(t).PrivateKey
+	hostKey := mustGenerateKey(t).AuthorizedKey // any key: the peer never gets that far
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error)
 	go func() {
-		_, err := guestssh.Connect(ctx, conn, guestssh.Config{PrivateKey: key})
+		_, err := guestssh.Connect(ctx, conn, guestssh.Config{PrivateKey: key, KnownHostKey: hostKey})
 		done <- err
 	}()
 	<-conn.reading // the handshake waits for the peer's banner
@@ -123,30 +126,41 @@ func TestConnectStopsWhenContextIsCanceled(t *testing.T) {
 	}
 }
 
-func TestConnectOnFirstUseRecordsEd25519HostKey(t *testing.T) {
+func TestConnectAsksForTheRecordedKeyType(t *testing.T) {
 	t.Parallel()
-	keys := mustGenerateKey(t)
-	srv := newTestServer(t, keys.AuthorizedKey, exitWith(0))
-	srv.addECDSAHostKey(t)
-	c, err := dial(t, srv, keys, nil)
-	if err != nil {
-		t.Fatalf("Connect: %v", err)
-	}
-	if got, want := string(c.HostKey()), string(srv.hostKey()); got != want {
-		t.Errorf("HostKey() = %q, want the ed25519 key %q", got, want)
+	for _, recorded := range []string{"ed25519", "ecdsa"} {
+		t.Run(recorded, func(t *testing.T) {
+			t.Parallel()
+			keys := mustGenerateKey(t)
+			srv := newTestServer(t, keys.AuthorizedKey, exitWith(0))
+			known := srv.hostKey()
+			ecdsaKey := srv.addECDSAHostKey(t) // preferred by x/crypto unless pinned
+			if recorded == "ecdsa" {
+				known = ecdsaKey
+			}
+			if _, err := dial(t, srv, keys, known); err != nil {
+				t.Fatalf("Connect with recorded %s key: %v", recorded, err)
+			}
+		})
 	}
 }
 
-func TestConnectVerifiesKnownHostKeyOfAnotherType(t *testing.T) {
+func TestSSHClientSharesTheConnection(t *testing.T) {
 	t.Parallel()
-	keys := mustGenerateKey(t)
-	srv := newTestServer(t, keys.AuthorizedKey, exitWith(0))
-	ecdsaKey := srv.addECDSAHostKey(t)
-	c, err := dial(t, srv, keys, ecdsaKey)
+	c, srv := mustConnect(t, exitWith(0))
+	s, err := c.SSHClient().NewSession()
 	if err != nil {
-		t.Fatalf("Connect with recorded ECDSA key: %v", err)
+		t.Fatalf("NewSession: %v", err)
 	}
-	if got := string(c.HostKey()); got != string(ecdsaKey) {
-		t.Errorf("HostKey() = %q, want %q", got, ecdsaKey)
+	defer s.Close()
+	if err := s.Run("sshfs"); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := srv.session(0).command; got != "sshfs" {
+		t.Errorf("exec command = %q, want %q", got, "sshfs")
+	}
+	c.Close()
+	if _, err := c.SSHClient().NewSession(); err == nil {
+		t.Error("NewSession after Client.Close succeeded, want an error")
 	}
 }

@@ -38,9 +38,12 @@ var depRules = map[string]rule{
 	"internal/qemu": {deps: []string{"internal/vm", "internal/netstack", "internal/platform"}},
 	"internal/api":  {deps: []string{"internal/vm"}},
 	"internal/agent": {deps: []string{
-		"internal/vm", "internal/api", "internal/qemu", "internal/mount", "internal/store", "internal/platform",
+		"internal/vm", "internal/api", "internal/qemu", "internal/mount", "internal/guestssh",
+		"internal/store", "internal/platform",
 	}, testDeps: []string{"internal/agent/agenttest"}}, // tests use the VM stand-in
-	"internal/agent/agenttest": {deps: []string{"internal/vm", "internal/agent"}},
+	"internal/agent/agenttest": {deps: []string{"internal/vm", "internal/agent"},
+		// Tests drive the real mount and SSH client code against the stand-in.
+		testDeps: []string{"internal/mount", "internal/guestssh"}},
 	"internal/app": {deps: []string{
 		"internal/vm", "internal/api", "internal/store", "internal/image", "internal/seed",
 		"internal/qemu", "internal/guestssh", "internal/platform",

@@ -142,8 +142,8 @@ e2e/                   端到端测试（构建标签 e2e）
 | `store`、`image`、`seed`、`netstack`、`guestssh`、`mount`、`platform` | `vm`、第三方库 | 除 `vm` 外的项目内包 |
 | `qemu` | `vm`、`netstack`、`platform` | 其他项目内包 |
 | `api` | `vm` | 除 `vm` 外的项目内包 |
-| `agent` | `vm`、`api`、`qemu`、`mount`、`store`、`platform`；测试代码还可以依赖 `agent/agenttest` | `app`、`tui`、`cli` |
-| `agent/agenttest` | `vm`、`agent` | 其他项目内包 |
+| `agent` | `vm`、`api`、`qemu`、`mount`、`guestssh`、`store`、`platform`；测试代码还可以依赖 `agent/agenttest` | `app`、`tui`、`cli` |
+| `agent/agenttest` | `vm`、`agent`；测试代码还可以依赖 `mount`、`guestssh`，用真实的挂载和 SSH 客户端代码驱动替身，避免复制它们发出的命令 | 其他项目内包 |
 | `app` | `vm`、`api`、`store`、`image`、`seed`、`qemu`（仅 `CreateDisk`）、`guestssh`、`platform` | `tui`、`cli`、`agent` |
 | `tui` | `vm`、`app` | 其他项目内包 |
 | `cli` | `vm`、`app`、`tui` | 其他项目内包 |

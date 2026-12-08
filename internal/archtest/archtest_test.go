@@ -577,3 +577,19 @@ func f() {
 		`internal/platform/plain_test.go:11: os.Getenv is only allowed in cmd/cago`,
 	)
 }
+
+func TestAgenttestTestsMayImportMountAndGuestssh(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"internal/agent/agenttest/fake.go":      "package agenttest\n\nimport _ \"example.com/m/internal/mount\"\n",
+		"internal/agent/agenttest/fake_test.go": "package agenttest_test\n\nimport (\n\t_ \"example.com/m/internal/guestssh\"\n\t_ \"example.com/m/internal/mount\"\n)\n",
+	})
+	assertExactly(t, runCheck(t, root),
+		`internal/agent/agenttest/fake.go:3: package internal/agent/agenttest must not import internal/mount`)
+}
+
+func TestAgentMayImportGuestssh(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"internal/agent/ready.go": "package agent\n\nimport _ \"example.com/m/internal/guestssh\"\n",
+	})
+	assertNone(t, runCheck(t, root))
+}
