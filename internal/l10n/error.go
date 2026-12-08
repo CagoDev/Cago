@@ -52,12 +52,12 @@ func (e *localizedError) Error() string { return New().Error(e) }
 func (e *localizedError) Unwrap() error { return e.cause }
 
 // Error renders the message of err in the language of l. It translates
-// every error in the chain that was created by NewError or Wrap. An error
-// that only adds English text in front of the error it wraps, such as one
-// of fmt.Errorf("start: %w", err), keeps that text; an error created by
-// errors.Join has each of its errors rendered on its own line. Other errors
-// are shown in English, as their Error method returns them. Error returns
-// "" for a nil err.
+// every error in the chain that was created by NewError, Wrap or Mark, or
+// restored by Decode. An error that only adds English text in front of the
+// error it wraps, such as one of fmt.Errorf("start: %w", err), keeps that
+// text; an error created by errors.Join has each of its errors rendered on
+// its own line. Other errors are shown in English, as their Error method
+// returns them. Error returns "" for a nil err.
 func (l *Localizer) Error(err error) string {
 	if err == nil {
 		return ""
@@ -69,23 +69,47 @@ func (l *Localizer) Error(err error) string {
 			s = l.Text(msgCause, Data{"Message": s, "Cause": l.Error(e.cause)})
 		}
 		return s
-	case interface{ Unwrap() []error }:
-		errs := e.Unwrap()
-		english := make([]string, len(errs))
+	case *decodedError:
+		return l.decoded(e.enc)
+	}
+	if errs, ok := joined(err); ok {
 		texts := make([]string, len(errs))
 		for i, inner := range errs {
-			english[i] = inner.Error()
 			texts[i] = l.Error(inner)
 		}
-		if err.Error() == strings.Join(english, "\n") {
-			return strings.Join(texts, "\n")
-		}
-	case interface{ Unwrap() error }:
-		if inner := e.Unwrap(); inner != nil {
-			if prefix, ok := strings.CutSuffix(err.Error(), inner.Error()); ok {
-				return prefix + l.Error(inner)
-			}
-		}
+		return strings.Join(texts, "\n")
+	}
+	if prefix, inner, ok := prefixed(err); ok {
+		return prefix + l.Error(inner)
 	}
 	return err.Error()
+}
+
+// joined returns the errors of err if err lists them one per line, as one
+// created by errors.Join does.
+func joined(err error) ([]error, bool) {
+	j, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return nil, false
+	}
+	errs := j.Unwrap()
+	english := make([]string, len(errs))
+	for i, inner := range errs {
+		english[i] = inner.Error()
+	}
+	return errs, err.Error() == strings.Join(english, "\n")
+}
+
+// prefixed reports whether err wraps inner and only adds the text prefix
+// in front of the message of inner, as fmt.Errorf("start: %w", inner) does.
+func prefixed(err error) (prefix string, inner error, ok bool) {
+	w, isWrapper := err.(interface{ Unwrap() error })
+	if !isWrapper {
+		return "", nil, false
+	}
+	if inner = w.Unwrap(); inner == nil {
+		return "", nil, false
+	}
+	prefix, ok = strings.CutSuffix(err.Error(), inner.Error())
+	return prefix, inner, ok
 }
