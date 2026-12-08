@@ -67,6 +67,7 @@ func TestPathsFollowTheDataDirectoryLayout(t *testing.T) {
 		State:      j(home, "data", "work", "state.json"),
 		KnownHosts: j(home, "data", "work", "known_hosts"),
 		Logs:       j(home, "data", "work", "logs"),
+		Lock:       j(home, "run", "work.lock"),
 	}
 	if got := s.VMPaths(mustName(t, "work")); got != want {
 		t.Errorf("VMPaths(work) = %+v, want %+v", got, want)

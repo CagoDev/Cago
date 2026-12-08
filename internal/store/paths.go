@@ -36,6 +36,9 @@ type VMPaths struct {
 	KnownHosts string
 	// Logs is the log directory data/<name>/logs.
 	Logs string
+	// Lock is the lock file run/<name>.lock held by the VM's agent while it
+	// runs (platform.TryLock).
+	Lock string
 }
 
 // VMPaths returns the paths of the virtual machine called name.
@@ -58,6 +61,7 @@ func (s *Store) VMPaths(name vm.Name) VMPaths {
 		State:      filepath.Join(data, stateFile),
 		KnownHosts: filepath.Join(data, "known_hosts"),
 		Logs:       filepath.Join(data, "logs"),
+		Lock:       filepath.Join(s.RunDir(), name.String()+".lock"),
 	}
 }
 
