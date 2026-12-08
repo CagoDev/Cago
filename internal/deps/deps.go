@@ -6,21 +6,11 @@
 package deps
 
 import (
-	_ "github.com/Microsoft/go-winio"
-	_ "github.com/containers/gvisor-tap-vsock/pkg/types"
-	_ "github.com/containers/gvisor-tap-vsock/pkg/virtualnetwork"
-	_ "github.com/goccy/go-yaml"
-	_ "github.com/kdomanski/iso9660"
-	_ "github.com/pkg/sftp"
-	_ "golang.org/x/crypto/ssh"
-	_ "golang.org/x/sys/windows"
-	_ "golang.org/x/term"
-	_ "gvisor.dev/gvisor/pkg/tcpip"
-	_ "gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
-	_ "gvisor.dev/gvisor/pkg/tcpip/link/channel"
-	_ "gvisor.dev/gvisor/pkg/tcpip/network/arp"
-	_ "gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
-	_ "gvisor.dev/gvisor/pkg/tcpip/stack"
-	_ "gvisor.dev/gvisor/pkg/tcpip/transport/tcp"
-	_ "gvisor.dev/gvisor/pkg/tcpip/transport/udp"
+	_ "charm.land/bubbles/v2/help"
+	_ "charm.land/bubbles/v2/key"
+	_ "charm.land/bubbles/v2/spinner"
+	_ "charm.land/bubbles/v2/textinput"
+	_ "charm.land/bubbletea/v2"
+	_ "charm.land/lipgloss/v2"
+	_ "github.com/muesli/cancelreader"
 )
