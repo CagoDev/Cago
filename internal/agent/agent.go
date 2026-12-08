@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -44,6 +43,14 @@ type Config struct {
 	PID int
 	// Logger receives the agent's log. Nil discards it.
 	Logger *slog.Logger
+	// Prepare, if not nil, is called with Run's context once Run holds the
+	// virtual machine's lock and before anything else: before the api is
+	// served, before the virtual machine is starting and before the
+	// machine is started. It does the work that must happen under the
+	// lock, such as checking the runtime and growing the disk. If it fails,
+	// Run records the error in the store, with the virtual machine stopped,
+	// and returns it.
+	Prepare func(ctx context.Context) error
 
 	// SSHTimeout bounds the wait for the guest's SSH server after the
 	// machine has started. Zero means DefaultSSHTimeout.
@@ -170,8 +177,9 @@ type agent struct {
 // on cfg.Listener from the start, so that clients can follow the boot.
 //
 // Only one agent runs a virtual machine at a time: if another holds the
-// virtual machine's lock in the store's run directory, Run returns an error
-// wrapping platform.ErrLocked. The state is recorded in the store on every
+// virtual machine's lock (the store's VMPaths(name).Lock), Run returns an
+// error wrapping platform.ErrLocked. Holding the lock, Run calls
+// Config.Prepare, then serves the api and starts the virtual machine. The state is recorded in the store on every
 // change. Cancelling ctx stops the virtual machine, as a client's Stop does.
 //
 // Run returns nil once the virtual machine has stopped cleanly, because a
@@ -194,6 +202,15 @@ func Run(ctx context.Context, cfg Config) error {
 		return err
 	}
 	defer unlock()
+	if cfg.Prepare != nil {
+		if err := cfg.Prepare(ctx); err != nil {
+			err = fmt.Errorf("prepare virtual machine %s: %w", cfg.Name, err)
+			if saveErr := cfg.Store.SaveState(cfg.Name, store.State{State: vm.Stopped, Error: err.Error()}); saveErr != nil {
+				err = fmt.Errorf("%w; %w", err, saveErr)
+			}
+			return err
+		}
+	}
 
 	cfg = cfg.withDefaults()
 	a := &agent{cfg: cfg, log: cfg.Logger, hub: newHub(watchBuffer), mounts: make(map[string]*mount.Mount), pending: make(map[string]*mountCall)}
@@ -391,13 +408,13 @@ func waitTimeout(wg *sync.WaitGroup, d time.Duration) bool {
 	}
 }
 
-// lock takes the lock that allows one agent per virtual machine:
-// run/<name>.lock in the data directory.
+// lock takes the lock that allows one agent per virtual machine, the
+// store's VMPaths(name).Lock.
 func lock(st *store.Store, name vm.Name) (unlock func() error, err error) {
 	if err := os.MkdirAll(st.RunDir(), 0o755); err != nil {
 		return nil, fmt.Errorf("agent for %s: %w", name, err)
 	}
-	unlock, err = platform.TryLock(filepath.Join(st.RunDir(), name.String()+".lock"))
+	unlock, err = platform.TryLock(st.VMPaths(name).Lock)
 	if err != nil {
 		return nil, fmt.Errorf("agent for %s: %w", name, err)
 	}

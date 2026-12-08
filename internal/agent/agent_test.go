@@ -232,3 +232,75 @@ func TestRunRejectsAnIncompleteConfig(t *testing.T) {
 		}
 	})
 }
+
+func TestTheAgentHoldsTheVMLock(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		h.boot()
+		if unlock, err := platform.TryLock(h.store.VMPaths(h.name).Lock); !errors.Is(err, platform.ErrLocked) {
+			if err == nil {
+				unlock()
+			}
+			t.Errorf("TryLock of the VM's lock while the agent runs = %v, want ErrLocked", err)
+		}
+	})
+}
+
+func TestPrepareRunsUnderTheLockBeforeTheStart(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		preparing, release := make(chan struct{}), make(chan struct{})
+		cfg := h.config()
+		cfg.Prepare = func(ctx context.Context) error {
+			close(preparing)
+			<-release
+			return nil
+		}
+		h.start(cfg)
+		<-preparing
+
+		second := h.config()
+		second.Listener = newListener()
+		second.Machine = agenttest.New(agenttest.Config{HostKey: h.keys.host, AuthorizedKey: h.keys.userPub})
+		if err := agent.Run(context.Background(), second); !errors.Is(err, platform.ErrLocked) {
+			t.Errorf("second Run during Prepare = %v, want ErrLocked", err)
+		}
+		if got := h.loadState(); got.State != vm.Stopped {
+			t.Errorf("state.json during Prepare = %+v, want the virtual machine not started yet", got)
+		}
+		close(release)
+		h.waitState(vm.Running)
+	})
+}
+
+func TestPrepareFailure(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		failure := errors.New("bundled QEMU is damaged")
+		cfg := h.config()
+		cfg.Prepare = func(context.Context) error { return failure }
+
+		if err := agent.Run(context.Background(), cfg); !errors.Is(err, failure) {
+			t.Errorf("Run = %v, want an error wrapping %v", err, failure)
+		}
+		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(got.Error, failure.Error()) {
+			t.Errorf("state.json = %+v, want stopped with the failure", got)
+		}
+		select {
+		case <-h.machine.Done():
+			t.Error("the machine was started")
+		default:
+		}
+		if !h.l.closed() {
+			t.Error("listener not closed")
+		}
+		unlock, err := platform.TryLock(h.store.VMPaths(h.name).Lock)
+		if err != nil {
+			t.Fatalf("lock after Run: %v", err)
+		}
+		unlock()
+	})
+}

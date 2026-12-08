@@ -190,7 +190,7 @@ func (e *env) info(n vm.Name) app.Info {
 
 // lockPath is the lock file of the agent of n.
 func (e *env) lockPath(n vm.Name) string {
-	return filepath.Join(e.store.RunDir(), n.String()+".lock")
+	return e.store.VMPaths(n).Lock
 }
 
 // launcher runs agents in-process, as the detached `cago agent <name>`

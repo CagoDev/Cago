@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/CagoDev/cago/internal/api"
@@ -77,26 +78,26 @@ func (s *Service) subscribe(ctx context.Context, name vm.Name) (sub *api.Subscri
 }
 
 // lockPath returns the path of the lock that the agent of the virtual
-// machine called name holds while it runs.
+// machine called name holds while it runs, store.VMPaths.Lock, creating its
+// directory if needed.
 func (s *Service) lockPath(name vm.Name) (string, error) {
-	return s.runFile(name.String() + ".lock")
+	path := s.cfg.Store.VMPaths(name).Lock
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", err
+	}
+	return path, nil
 }
 
 // startLockPath returns the path of the lock that a client holds while it
 // launches the agent of the virtual machine called name, so that clients
-// starting it at the same time launch one agent.
+// starting it at the same time launch one agent: the agent's lock file
+// with the extension .start.lock instead of .lock.
 func (s *Service) startLockPath(name vm.Name) (string, error) {
-	return s.runFile(name.String() + ".start.lock")
-}
-
-// runFile returns the path of the file called base in the run directory,
-// creating the directory if needed.
-func (s *Service) runFile(base string) (string, error) {
-	dir := s.cfg.Store.RunDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	path, err := s.lockPath(name)
+	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, base), nil
+	return strings.TrimSuffix(path, filepath.Ext(path)) + ".start.lock", nil
 }
 
 // sleep waits for d or until ctx ends.
