@@ -174,13 +174,16 @@ agent 通过命名管道向 CLI 提供以下操作：
 
 虚拟机的网卡只连接到 agent 进程内的用户态网络栈，不连接宿主机的任何物理或虚拟网卡。
 
-当前版本直接使用 gvisor-tap-vsock 的 `virtualnetwork` 包，由它提供虚拟交换机、DHCP、DNS 和 TCP/UDP 转发 [已核实]。TCP/IP 协议本身由 gVisor 的 netstack 实现。Cago 在此基础上只做以下配置：
+当前版本使用 gvisor-tap-vsock 的组件（`tap`、`dhcp`、`dns`、`forwarder`）组装网络：虚拟交换机、DHCP、DNS 和 TCP/UDP 转发。TCP/IP 协议本身由 gVisor 的 netstack 实现。没有直接使用它的 `virtualnetwork` 包，因为该包的关闭操作不会销毁网络栈，DNS 与 DHCP 服务会一直留在进程中 [已核实]。Cago 在此基础上做以下配置：
 
+- **网段固定**：`192.168.127.0/24`，网关 `.1`（同时提供 DNS），虚拟机 `.2`。虚拟机网卡使用固定的 MAC 地址，DHCP 为该地址分配 `.2`；cloud-init 按该 MAC 地址匹配网卡并命名为 `eth0`。
 - **去掉访问宿主机本地服务的地址映射**。gvisor-tap-vsock 默认将网关段中的一个地址映射到宿主机的 `127.0.0.1`，使虚拟机可以访问宿主机上监听本地端口的服务。Cago 不启用这一映射。
+- **目标地址过滤**：转发前丢弃目标地址为 `0.0.0.0/8`、`127.0.0.0/8`、`169.254.0.0/16`、组播与保留地址，以及虚拟机网段本身的连接。其中 `0.0.0.0` 必须过滤：宿主机向该地址发起连接时，操作系统会将其视为本机地址，从而绕过回环地址的限制 [已核实]。
+- **高精度时钟**：Go 1.27 在 Windows 上的单调时钟精度约为 15.6 毫秒，会导致 gVisor 的 TCP 实现产生不必要的重传。agent 向网络栈提供基于 `QueryPerformanceCounter` 的时钟。
 - **SSH 连接在进程内建立**。agent 通过网络栈直接连接虚拟机的 22 端口，宿主机上不开放任何监听端口。
 - **QEMU 与网络栈的连接**：QEMU 通过 `-netdev stream` 连接到 agent 在 `127.0.0.1` 随机端口上的监听。agent 只接受第一个连接，随后立即关闭监听，防止宿主机上的其他进程接入虚拟机网络 [待验证：Windows 版 QEMU 是否可以改用 AF_UNIX]。
 
-虚拟机可以直接访问外部网络，不经过代理。代理与访问策略的设计见 [network-policy.md](network-policy.md)。
+虚拟机可以直接访问外部网络，不经过代理。这也意味着虚拟机可以通过宿主机的局域网地址，访问宿主机上监听所有网卡（`0.0.0.0`）的服务；只监听回环地址的服务无法访问。代理与访问策略的设计见 [network-policy.md](network-policy.md)。
 
 ### 4.4 进入虚拟机
 
@@ -204,11 +207,27 @@ Debian cloud image 没有预设的用户和密码，需要在首次启动时通�
 
 QEMU 的 9p 文件共享目前不支持 Windows 宿主机：相关补丁已于 2023 年提交，但尚未合并 [已核实]。virtiofsd 只能在 Linux 宿主机上运行。因此当前版本使用 reverse-sshfs，与 Lima 在 Windows 上采用的方式相同 [已核实]：
 
-1. agent 通过 SSH 在虚拟机内执行 `sshfs`，使其以标准输入输出作为数据通道运行，而不是自行连接 SFTP 服务器 [待验证：Debian 13 中 sshfs 对应的选项名为 `slave` 还是 `passive`]。
+1. agent 通过 SSH 在虚拟机内执行 `sshfs`，使其以标准输入输出作为数据通道运行，而不是自行连接 SFTP 服务器。Debian 13 自带的 sshfs 3.7.3 同时支持 `slave` 与 `passive` 两个选项名 [已核实]，Cago 使用 `slave`，与 Lima 相同。
 2. agent 将这条 SSH 会话的标准输入输出连接到进程内的 SFTP 服务（基于 `github.com/pkg/sftp` 的 request server）。
-3. SFTP 服务只允许访问该挂载的根目录及其子路径，并负责将 Windows 路径、权限和错误转换为 SFTP 语义。
+3. SFTP 服务通过 Go 的 `os.Root` 访问挂载的根目录：每一级路径都相对于上一级目录的句柄打开，并且不跟随符号链接和目录联接，因此不存在"先检查、后使用"的竞争条件。服务负责将 Windows 路径、权限和错误转换为 SFTP 语义。
 
 这一方式复用已有的 SSH 连接，不需要网络栈提供额外的服务，也不需要虚拟机连接宿主机。
+
+挂载点与权限：
+
+- 挂载点位于属于 root 的 `/mnt` 下。Cago 先用 `sudo` 创建挂载点，并将挂载点的所有者设为用户 `cago`，然后以 `cago` 身份运行 sshfs（FUSE 要求挂载者对挂载点有写权限）。
+- sshfs 使用 `idmap=user`，挂载中的文件在虚拟机内显示为属于 `cago`。
+- 未使用 `allow_other`，因此虚拟机内的 root（例如 `sudo` 执行的命令）无法访问挂载的目录。
+- 普通文件以 `0755` 的权限显示（只读文件为 `0555`），与 WSL 的默认行为相同，使脚本等文件可以直接执行。`chmod` 只能切换文件的只读属性。
+- 发送给虚拟机的错误信息不包含宿主机路径。
+- 挂载在虚拟机内确认可用（`mountpoint`）之后，命令才开始执行，避免命令在挂载完成前写入底层的空目录。
+
+已知限制：
+
+- 挂载目录中已经存在的 NTFS 硬链接如果指向挂载目录以外的文件，`os.Root` 无法识别，通过它可以读写外部文件。虚拟机无法创建新的硬链接或符号链接。
+- 指向挂载目录内部的目录联接同样不会被跟随。
+- OneDrive 按需下载的占位文件等非链接类重解析点，可能无法通过挂载打开 [待验证]。
+- Windows 会去掉文件名末尾的点和空格，因此虚拟机中的 `x.` 与 `x` 对应宿主机上的同一个文件；Windows 不允许的字符（`: * ? < > | "`）不能用于文件名。
 
 挂载依赖虚拟机内核的 FUSE 支持 [待验证：Debian `genericcloud` 镜像使用的 cloud 内核是否包含 FUSE 模块]。在大量小文件的场景下（例如 `node_modules`），sshfs 的性能可能明显低于本地磁盘 [待验证]。
 
@@ -370,7 +389,7 @@ disk: 20GiB
 | 网络栈 | `github.com/containers/gvisor-tap-vsock`（Apache-2.0）、`gvisor.dev/gvisor`（Apache-2.0） | 使用 `virtualnetwork` 包 |
 | SFTP | `github.com/pkg/sftp`（BSD-2-Clause） | 使用 request server |
 | QMP | 自行实现 | 协议简单，自行实现便于控制连接方式；备选 `github.com/digitalocean/go-qemu/qmp` |
-| ISO9660 | `github.com/kdomanski/iso9660` | 生成 cloud-init 数据盘 [待验证：维护状态] |
+| ISO9660 | 自行实现（`seed` 包内）；`github.com/kdomanski/iso9660` 仅在测试中用于读回镜像 | 生成 cloud-init 数据盘。自行实现可以完全在内存中生成镜像，不创建临时文件，输出也是确定的 |
 | 发布 | GoReleaser | |
 
 外部程序：随 Cago 分发的 QEMU（`qemu-system-x86_64.exe`、`qemu-img.exe`）。
@@ -384,8 +403,8 @@ Go 模块路径为 `github.com/CagoDev/cago`。各依赖的具体版本在引入
 | 关注点 | 当前版本的处理 | 执行位置 |
 |---|---|---|
 | 宿主机文件的可见范围 | 只有用户执行 `cago -d` 时所在的目录会被挂载；从 TUI 进入时不挂载任何目录 | `agent` |
-| 越出挂载目录 | SFTP 服务拒绝挂载根目录以外的路径，不跟随指向外部的符号链接和目录联接 | `mount` |
-| 访问宿主机本地服务 | 不启用网关到宿主机回环地址的映射 | `netstack` |
+| 越出挂载目录 | SFTP 服务通过 `os.Root` 访问文件，拒绝挂载根目录以外的路径，不跟随符号链接和目录联接；错误信息不包含宿主机路径。已存在的指向外部的硬链接无法识别（见 §4.5） | `mount` |
+| 访问宿主机本地服务 | 不启用网关到宿主机回环地址的映射；丢弃目标为 `0.0.0.0/8`、`127.0.0.0/8` 等地址的连接 | `netstack` |
 | 宿主机其他进程接入 | 网络连接点只接受一个连接；SSH 不在宿主机上监听端口；命名管道只允许当前用户访问 | `netstack`、`platform` |
 | 登录凭据 | 私钥只保存在宿主机上，只允许当前用户读取；连接时核对虚拟机的主机密钥 | `guestssh`、`platform` |
 
