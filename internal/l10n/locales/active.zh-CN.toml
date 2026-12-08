@@ -1,3 +1,78 @@
+["agent.agentFor"]
+description = "Error: the background process for the virtual machine Name could not take charge of it, for example because another one runs it. The reason follows after a colon."
+hash = "sha1-29fed0e81da8fd2375816a367b0a4515f7ca9250"
+other = "{{.Name}} 的 agent"
+
+["agent.cloudInitFailed"]
+description = "Error: cloud-init in the virtual machine failed. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines."
+hash = "sha1-e07481ccde78e890bb0b31db2e1ab9e0bc4659e2"
+other = "cloud-init 失败，退出状态为 {{.Status}}：{{.Output}}"
+
+["agent.cloudInitKilled"]
+description = "Error: cloud-init in the virtual machine was killed, as when the system shuts down. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines."
+hash = "sha1-3c291094a268d5e9be2aecad6b179a97870ffb69"
+other = "cloud-init 被终止（退出状态 {{.Status}}）：{{.Output}}"
+
+["agent.connectGuest"]
+description = "Error: the agent could not connect to the system in the virtual machine. The reason follows after a colon."
+hash = "sha1-79489f5350b7f5c2fead61e3009a1501c0b5021e"
+other = "连接虚拟机内系统"
+
+["agent.connectSSHServer"]
+description = "Error: a connection to the SSH server in the virtual machine could not be made. The reason follows after a colon."
+hash = "sha1-aaef3eeb44b96219f266fd640e8cc58329fbed2d"
+other = "连接虚拟机内系统的 SSH 服务器"
+
+["agent.guestShutDown"]
+description = "Error: the system in the virtual machine shut down by itself before it was ready."
+hash = "sha1-11dab87e588fd66f2a38d78919d1e5dd563f7c85"
+other = "虚拟机内系统在启动过程中关机"
+
+["agent.mount"]
+description = "Error: the host directory Dir, a Windows path, could not be made available in the virtual machine. The reason follows after a colon."
+hash = "sha1-48c631177a67ca6c412d514c6dc88da1f8dd3849"
+other = "挂载 {{.Dir}}"
+
+["agent.mountNotReady"]
+description = "Error: making a host directory available in the virtual machine took longer than Timeout, a Go duration such as 1m0s."
+hash = "sha1-21189682eef048f26cd7c088eddbe5e527596cee"
+other = "挂载未在 {{.Timeout}} 内就绪"
+
+["agent.notRunningState"]
+description = "Error: an operation needs a running virtual machine. State is the state the virtual machine is in, as a fixed English word: stopped, starting or stopping."
+hash = "sha1-85aa314b91aec4581a08ade54378a2456585070d"
+other = "虚拟机未在运行（当前状态：{{.State}}）"
+
+["agent.prepare"]
+description = "Error: the work before starting the virtual machine Name, such as checking QEMU and growing the disk, failed. The reason follows after a colon."
+hash = "sha1-add1dc1f39b707b73c016f0224bf4cca865359a2"
+other = "准备虚拟机 {{.Name}}"
+
+["agent.shuttingDown"]
+description = "Error: an operation needs a running virtual machine, and the virtual machine is shutting down."
+hash = "sha1-687efc1530f1e4b1eb74ea05e6a076e3dc0262b3"
+other = "虚拟机未在运行（正在关闭）"
+
+["agent.sshNotReady"]
+description = "Error: the SSH server in the virtual machine did not answer within Timeout, a Go duration such as 5m0s. The last reason follows after a colon."
+hash = "sha1-43cac3cd23ed1573527633a10ac2957251372a0c"
+other = "虚拟机内系统的 SSH 服务器在 {{.Timeout}} 后仍未就绪"
+
+["agent.stopMachine"]
+description = "Error: stopping the virtual machine failed. The reason follows after a colon."
+hash = "sha1-74cde9f9040924da0072e6a5605f86fe2ec32c0f"
+other = "停止虚拟机"
+
+["agent.waitCloudInit"]
+description = "Error: waiting for cloud-init, which sets up the virtual machine on its first boot, failed. The reason follows after a colon."
+hash = "sha1-47c7e8400682810470b5e7466c621da4d3ed6458"
+other = "等待 cloud-init"
+
+["api.notRunning"]
+description = "Error: an operation needs a running virtual machine, and the virtual machine is not running."
+hash = "sha1-08edf16ae1e116e2dd0ec9b40c4dfad3c5da6d2e"
+other = "虚拟机未在运行"
+
 ["app.agentExited"]
 description = "Why a start failed: the background process that runs the virtual machine (the agent) exited Count times without accepting connections."
 hash = "sha1-91edc2a85fb20efd69a3986986a51fb557e577fa"
@@ -201,6 +276,16 @@ description = "Error: the data directory of cago cannot be created or opened. Th
 hash = "sha1-cf43c586a7124d84ae9a10873705b37aa3add8e4"
 other = "数据目录"
 
+["main.diskShrink"]
+description = "Error: the disk of the virtual machine is larger than its configuration asks for, and disks cannot be made smaller. Current and Want are sizes such as 20GiB."
+hash = "sha1-9ed042e37b49a655cf46fbfcfff4e42656b28376"
+other = "磁盘不能缩小：当前为 {{.Current}}，配置要求 {{.Want}}"
+
+["main.hostKey"]
+description = "Error: the SSH host key of the virtual machine that cago recorded when creating it cannot be read. The reason follows after a colon."
+hash = "sha1-38594fccc61fe6f44647a7e120579f0ba6f73150"
+other = "已记录的 SSH 主机密钥"
+
 ["main.noDataDir"]
 description = "Error: the user's home directory, in which the data directory .cago is kept, is unknown. Env is the name of the environment variable that chooses the data directory instead. The reason follows after a colon."
 hash = "sha1-c76078af9eb9e9063e2ec0b35bbc7204a349cfc0"
@@ -225,6 +310,111 @@ other = "内置的 QEMU {{.Version}}"
 description = "Error: the background process that runs the virtual machine Name could not be started. The reason follows after a colon."
 hash = "sha1-d4a486211c1dfe841c310cb0f2f0af27719f8a5d"
 other = "无法启动 {{.Name}} 的 agent"
+
+["main.userKey"]
+description = "Error: the user's SSH key, with which cago logs in to the virtual machine, cannot be read. The reason follows after a colon."
+hash = "sha1-3da4f979400ac0b09898a4a5ed243abe84588ab2"
+other = "用户 SSH 密钥"
+
+["qemu.baseImage"]
+description = "The base image file Path, from which the disk of a virtual machine is created, could not be used; the reason follows after a colon."
+hash = "sha1-df9bbafea1723810d1ab87ca38f8464c463dca67"
+other = "基础镜像 {{.Path}}"
+
+["qemu.connectNetwork"]
+description = "Connecting the network card of a virtual machine that is starting failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-d4d059096a05fbb5be4fa6c8a02471b80825dba1"
+other = "连接网络"
+
+["qemu.createDisk"]
+description = "Creating the disk of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-52bc3241a2feaa47d9fed1aac7eadd912d8fc2af"
+other = "创建磁盘"
+
+["qemu.createDiskAt"]
+description = "Creating the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-cd8e35aa5a99f82cc6eb8b3f8efcb11b43d5ddd5"
+other = "创建磁盘 {{.Path}}"
+
+["qemu.diskSizeOf"]
+description = "Reading the size of the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-79b5a2a1df96531046947607b863482940262565"
+other = "读取磁盘 {{.Path}} 的大小"
+
+["qemu.diskSmallerThanBase"]
+description = "The requested disk size is too small. Size and Base are sizes such as 20GiB."
+hash = "sha1-dbf6f9121e28e1ccda7973226e4b11406d7f92ec"
+other = "磁盘大小 {{.Size}} 小于基础镜像（{{.Base}}）"
+
+["qemu.exitedUnexpectedly"]
+description = "Why a running virtual machine ended: QEMU, the program that runs it, exited although nobody stopped it. Status is how it ended, such as \"exit status 1\", and is not translated; Log is the path of QEMU's error log. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-10e86fd4d8dc78bdcaa811912691b6893d99c79f"
+other = "QEMU 意外退出：{{.Status}}（参见 {{.Log}}）"
+
+["qemu.exitedWhileStarting"]
+description = "Why a virtual machine did not start: QEMU, the program that runs it, exited during the start. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-2a2b2d906f5fa26192dc044afffc0d150515c151"
+other = "QEMU 在启动过程中退出"
+
+["qemu.exitedWhileStartingStatus"]
+description = "Why a virtual machine did not start: QEMU, the program that runs it, exited during the start. Status is how it ended, such as \"exit status 1\", and is not translated; Log is the path of QEMU's error log. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-f76960e63943d52161b52dee40a6eb3476d0cc13"
+other = "QEMU 在启动过程中退出：{{.Status}}（参见 {{.Log}}）"
+
+["qemu.kill"]
+description = "Killing QEMU, the program that runs a virtual machine, failed while the virtual machine was being stopped; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-121d75122ad8ffdc5cf91602cd2ab8050231f7a8"
+other = "结束 QEMU 进程"
+
+["qemu.noAcceleratorAnswer"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. query-accelerators is the name of a QEMU command and is not translated. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-77ad44883795159191269ee9869785cb23aca5c7"
+other = "QEMU 在 {{.Timeout}} 内未响应 query-accelerators（超时）"
+
+["qemu.noNetworkConnection"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-3631c540ae7533c5ad6aed0a0adc0462b5716015"
+other = "QEMU 在 {{.Timeout}} 内未连接网卡（超时）"
+
+["qemu.noQMPGreeting"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. QMP is QEMU's control protocol. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-5f0402479ef73d8efb57efa20cceeec585ae0793"
+other = "QEMU 在 {{.Timeout}} 内未发送 QMP 欢迎消息（超时）"
+
+["qemu.notBundledBuild"]
+description = "The QEMU program found is not the one that comes with Cago. Line is the version line it printed, in quotes; BuildID is the name of the expected build. Neither is translated. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-26f0889007ea47823df547915b327bcbc5820f30"
+other = "{{.Line}} 不是 Cago 自带的 QEMU 构建版本（{{.BuildID}}）"
+
+["qemu.removeIncompleteDisk"]
+description = "Removing a disk file that could not be created completely failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-f2b851562507efa438b34a6205d16b71ff36aafc"
+other = "删除未完成的磁盘"
+
+["qemu.resizeDisk"]
+description = "Growing the disk of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-c60da6b585faa3785ac421e4248927421ab42970"
+other = "调整磁盘大小"
+
+["qemu.resizeDiskAt"]
+description = "Growing the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-1c63b751f78c13c0658a38a2ee2bd5bb5ca82486"
+other = "调整磁盘 {{.Path}} 的大小"
+
+["qemu.start"]
+description = "Starting QEMU, the program that runs a virtual machine, failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-092256990909826aed52cf72c3590d9a752227d6"
+other = "启动 QEMU"
+
+["qemu.stoppedWhileStarting"]
+description = "Why a virtual machine did not start: it was stopped during the start. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-33ec551de1911118b78066a3e4cf5bc82f8563a7"
+other = "虚拟机在启动过程中被停止"
+
+["qemu.timedOut"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. Shown on its own only rarely; the errors that name the step have messages of their own."
+hash = "sha1-cf06370caeef17137691187bcba28163efd41584"
+other = "超时"
 
 ["tui.busyDeleting"]
 description = "Status line, when a key asks for an operation on a virtual machine that is being deleted."

@@ -11,6 +11,7 @@ import (
 
 	"github.com/CagoDev/cago/internal/app"
 	"github.com/CagoDev/cago/internal/cli"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -186,8 +187,12 @@ func TestDiskGrowth(t *testing.T) {
 		}
 	}
 	_, err := diskGrowth(30*vm.GiB, 20*vm.GiB)
-	if err == nil || !strings.Contains(err.Error(), "the disk cannot shrink") {
-		t.Errorf(`diskGrowth of a smaller size = %v, want a "cannot shrink" error`, err)
+	want := "the disk cannot shrink: it has 30GiB, the configuration asks for 20GiB"
+	if err == nil || err.Error() != want || l10n.New().Error(err) != want {
+		t.Errorf("diskGrowth of a smaller size = %v, want %q", err, want)
+	}
+	if enc := l10n.Encode(err); enc == nil || enc.ID != "main.diskShrink" {
+		t.Errorf("diskGrowth error encodes as %+v, want the message main.diskShrink", enc)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
 )
@@ -28,6 +29,8 @@ func TestSaveStateRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Without a failure, version 1 holds everything: an earlier version of
+	// Cago can still read the file.
 	wantRaw := `{"version":1,"state":"running","pid":4242}` + "\n"
 	if string(raw) != wantRaw {
 		t.Errorf("state.json = %q, want %q", raw, wantRaw)
@@ -64,7 +67,7 @@ func TestSaveStateWithErrorRoundTrip(t *testing.T) {
 	if err := s.Create(name, vm.DefaultSpec()); err != nil {
 		t.Fatal(err)
 	}
-	want := store.State{State: vm.Stopped, PID: 0, Error: `cloud-init failed: "runcmd"`}
+	want := store.State{State: vm.Stopped, PID: 0, Err: errors.New(`cloud-init failed: "runcmd"`)}
 	if err := s.SaveState(name, want); err != nil {
 		t.Fatalf("SaveState: %v", err)
 	}
@@ -72,13 +75,97 @@ func TestSaveStateWithErrorRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantRaw := `{"version":1,"state":"stopped","pid":0,"error":"cloud-init failed: \"runcmd\""}` + "\n"
+	wantRaw := `{"version":2,"state":"stopped","pid":0,"error":"cloud-init failed: \"runcmd\"","failure":{"text":"cloud-init failed: \"runcmd\""}}` + "\n"
 	if string(raw) != wantRaw {
 		t.Errorf("state.json = %q, want %q", raw, wantRaw)
 	}
 	got, err := s.LoadState(name)
-	if err != nil || got != want {
+	if err != nil || got.State != want.State || got.PID != want.PID || got.Err == nil || got.Err.Error() != want.Err.Error() {
 		t.Errorf("LoadState = %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestSaveStateWithAnEmptyError(t *testing.T) {
+	t.Parallel()
+	s, home := newStore(t)
+	name := mustName(t, "work")
+	if err := s.Create(name, vm.DefaultSpec()); err != nil {
+		t.Fatal(err)
+	}
+	// An error without text describes no failure.
+	if err := s.SaveState(name, store.State{State: vm.Stopped, Err: errors.New("")}); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(home, "data", "work", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"version":1,"state":"stopped","pid":0}` + "\n"; string(raw) != want {
+		t.Errorf("state.json = %q, want %q", raw, want)
+	}
+	writeFile(t, filepath.Join(home, "data", "work", "state.json"), `{"version":2,"state":"stopped","pid":0,"failure":{}}`)
+	if got, err := s.LoadState(name); err != nil || got.Err != nil {
+		t.Errorf("LoadState with an empty failure = %+v, %v; want no error", got, err)
+	}
+}
+
+func TestSaveStateKeepsATranslatableError(t *testing.T) {
+	t.Parallel()
+	s, _ := newStore(t)
+	name := mustName(t, "work")
+	if err := s.Create(name, vm.DefaultSpec()); err != nil {
+		t.Fatal(err)
+	}
+	failure := fmt.Errorf("boot: %w", vm.ErrUnsupportedPath)
+	if err := s.SaveState(name, store.State{State: vm.Stopped, Err: failure}); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+	got, err := s.LoadState(name)
+	if err != nil || got.Err == nil {
+		t.Fatalf("LoadState = %+v, %v; want an error", got, err)
+	}
+	if s, want := l10n.New().Error(got.Err), "boot: unsupported host path"; s != want {
+		t.Errorf("Localizer.Error = %q, want %q", s, want)
+	}
+	// The message survives: the loaded error encodes like the saved one.
+	enc, want := l10n.Encode(got.Err), l10n.Encode(failure)
+	if enc.Cause == nil || want.Cause == nil || enc.Cause.ID == "" || enc.Cause.ID != want.Cause.ID {
+		t.Errorf("loaded error encodes as %+v, want %+v", enc, want)
+	}
+}
+
+func TestLoadStateVersion1(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		content string
+		want    store.State
+		wantErr string
+	}{
+		{"running", `{"version":1,"state":"running","pid":4242}`, store.State{State: vm.Running, PID: 4242}, ""},
+		{"failed", `{"version":1,"state":"stopped","pid":0,"error":"boot timed out"}`, store.State{State: vm.Stopped}, "boot timed out"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s, home := newStore(t)
+			name := mustName(t, "work")
+			if err := s.Create(name, vm.DefaultSpec()); err != nil {
+				t.Fatal(err)
+			}
+			writeFile(t, filepath.Join(home, "data", "work", "state.json"), tt.content)
+			got, err := s.LoadState(name)
+			if err != nil {
+				t.Fatalf("LoadState: %v", err)
+			}
+			gotErr := ""
+			if got.Err != nil {
+				gotErr = l10n.New().Error(got.Err)
+			}
+			if got.State != tt.want.State || got.PID != tt.want.PID || gotErr != tt.wantErr {
+				t.Errorf("LoadState = %+v (error %q), want %+v (error %q)", got, gotErr, tt.want, tt.wantErr)
+			}
+		})
 	}
 }
 
@@ -97,12 +184,17 @@ func TestLoadStateRejectsInvalidFiles(t *testing.T) {
 		content string
 		target  error // nil: any error
 	}{
-		{"unknown field", `{"version":1,"state":"running","pid":1,"port":22}`, nil},
+		{"unknown field", `{"version":2,"state":"running","pid":1,"port":22}`, nil},
+		{"unknown field in version 1", `{"version":1,"state":"running","pid":1,"port":22}`, nil},
+		{"failure in version 1", `{"version":1,"state":"stopped","pid":0,"error":"x","failure":{"text":"x"}}`, nil},
 		{"missing version", `{"state":"running","pid":1}`, nil},
-		{"newer version", `{"version":2,"state":"running","pid":1}`, store.ErrUnsupportedVersion},
-		{"error not a string", `{"version":1,"state":"stopped","pid":0,"error":42}`, nil},
-		{"misspelt error", `{"version":1,"state":"stopped","pid":0,"err":"x"}`, nil},
-		{"unknown state", `{"version":1,"state":"paused","pid":1}`, nil},
+		{"version 0", `{"version":0,"state":"running","pid":1}`, nil},
+		{"newer version", `{"version":3,"state":"running","pid":1}`, store.ErrUnsupportedVersion},
+		{"error not a string", `{"version":2,"state":"stopped","pid":0,"error":42}`, nil},
+		{"error not a string in version 1", `{"version":1,"state":"stopped","pid":0,"error":42}`, nil},
+		{"failure not an object", `{"version":2,"state":"stopped","pid":0,"failure":"x"}`, nil},
+		{"misspelt error", `{"version":2,"state":"stopped","pid":0,"err":"x"}`, nil},
+		{"unknown state", `{"version":2,"state":"paused","pid":1}`, nil},
 		{"truncated", `{"version":1,"state":"runn`, nil},
 		{"empty file", "", nil},
 	}

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -30,11 +31,11 @@ const sectorSize = 512
 func CreateDisk(ctx context.Context, dir, base, disk string, size vm.Size) error {
 	base, err := filepath.Abs(base)
 	if err != nil {
-		return fmt.Errorf("qemu: create disk: %w", err)
+		return l10n.Wrap(err, msgCreateDisk, nil)
 	}
 	disk, err = filepath.Abs(disk)
 	if err != nil {
-		return fmt.Errorf("qemu: create disk: %w", err)
+		return l10n.Wrap(err, msgCreateDisk, nil)
 	}
 	args, err := createDiskArgs(base, disk)
 	if err != nil {
@@ -44,13 +45,13 @@ func CreateDisk(ctx context.Context, dir, base, disk string, size vm.Size) error
 	// overwritten by qemu-img.
 	f, err := os.OpenFile(disk, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return fmt.Errorf("qemu: create disk: %w", err)
+		return l10n.Wrap(err, msgCreateDisk, nil)
 	}
 	if err := f.Close(); err != nil {
-		return errors.Join(fmt.Errorf("qemu: create disk: %w", err), removeDisk(disk))
+		return errors.Join(l10n.Wrap(err, msgCreateDisk, nil), removeDisk(disk))
 	}
 	if err := createDisk(ctx, dir, base, disk, args, size); err != nil {
-		return errors.Join(fmt.Errorf("qemu: create disk %s: %w", disk, err), removeDisk(disk))
+		return errors.Join(l10n.Wrap(err, msgCreateDiskAt, l10n.Data{"Path": disk}), removeDisk(disk))
 	}
 	return nil
 }
@@ -65,7 +66,7 @@ func createDisk(ctx context.Context, dir, base, disk string, args []string, size
 	}
 	baseSize, err := parseVirtualSize(out)
 	if err != nil {
-		return fmt.Errorf("base image %s: %w", base, err)
+		return l10n.Wrap(err, msgBaseImage, l10n.Data{"Path": base})
 	}
 	grow, err := diskGrowth(baseSize, size)
 	if err != nil {
@@ -83,7 +84,7 @@ func createDisk(ctx context.Context, dir, base, disk string, args []string, size
 // removeDisk removes the file that CreateDisk created but could not finish.
 func removeDisk(disk string) error {
 	if err := os.Remove(disk); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("qemu: remove incomplete disk: %w", err)
+		return l10n.Wrap(err, msgRemoveIncompleteDisk, nil)
 	}
 	return nil
 }
@@ -96,7 +97,7 @@ func diskGrowth(base, size vm.Size) (bool, error) {
 		return false, fmt.Errorf("disk size %v is not a positive multiple of %d bytes", size, sectorSize)
 	}
 	if size < base {
-		return false, fmt.Errorf("disk size %v is smaller than the base image (%v)", size, base)
+		return false, l10n.NewError(msgDiskSmallerThanBase, l10n.Data{"Size": size.String(), "Base": base.String()})
 	}
 	return size > base, nil
 }
@@ -109,11 +110,11 @@ func DiskSize(ctx context.Context, dir, disk string) (vm.Size, error) {
 	}
 	out, err := runTool(ctx, dir, imgExe, imageInfoArgs(disk)...)
 	if err != nil {
-		return 0, fmt.Errorf("qemu: size of disk %s: %w", disk, err)
+		return 0, l10n.Wrap(err, msgDiskSizeOf, l10n.Data{"Path": disk})
 	}
 	size, err := parseVirtualSize(out)
 	if err != nil {
-		return 0, fmt.Errorf("qemu: size of disk %s: %w", disk, err)
+		return 0, l10n.Wrap(err, msgDiskSizeOf, l10n.Data{"Path": disk})
 	}
 	return size, nil
 }
@@ -125,14 +126,14 @@ func DiskSize(ctx context.Context, dir, disk string) (vm.Size, error) {
 func ResizeDisk(ctx context.Context, dir, disk string, size vm.Size) error {
 	disk, err := filepath.Abs(disk)
 	if err != nil {
-		return fmt.Errorf("qemu: resize disk: %w", err)
+		return l10n.Wrap(err, msgResizeDisk, nil)
 	}
 	args, err := resizeDiskArgs(disk, size)
 	if err != nil {
 		return err
 	}
 	if _, err := runTool(ctx, dir, imgExe, args...); err != nil {
-		return fmt.Errorf("qemu: resize disk %s: %w", disk, err)
+		return l10n.Wrap(err, msgResizeDiskAt, l10n.Data{"Path": disk})
 	}
 	return nil
 }

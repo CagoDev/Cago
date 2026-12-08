@@ -29,6 +29,27 @@ func checkText(t *testing.T, what string, err error, want string) {
 	}
 }
 
+// messageIDs returns the IDs of the l10n messages in err, in the order in
+// which its encoded form lists them.
+func messageIDs(err error) []string {
+	var ids []string
+	var walk func(e *l10n.Encoded)
+	walk = func(e *l10n.Encoded) {
+		if e == nil {
+			return
+		}
+		if e.ID != "" {
+			ids = append(ids, e.ID)
+		}
+		for _, j := range e.Join {
+			walk(j)
+		}
+		walk(e.Cause)
+	}
+	walk(l10n.Encode(err))
+	return ids
+}
+
 func TestSentinelTexts(t *testing.T) {
 	t.Parallel()
 	checkText(t, "ErrBusy", app.ErrBusy, "virtual machine is busy")

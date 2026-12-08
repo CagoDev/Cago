@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,7 +68,7 @@ func mustName(t *testing.T, s string) vm.Name {
 func twoVMs(t *testing.T) []app.Info {
 	return []app.Info{
 		{Name: mustName(t, "dev"), Spec: vm.DefaultSpec(), State: vm.Running},
-		{Name: mustName(t, "work"), Spec: vm.Spec{CPUs: 4, Memory: 8 * vm.GiB, Disk: 64 * vm.GiB}, State: vm.Stopped, Error: "boot timed out"},
+		{Name: mustName(t, "work"), Spec: vm.Spec{CPUs: 4, Memory: 8 * vm.GiB, Disk: 64 * vm.GiB}, State: vm.Stopped, Err: errors.New("boot timed out")},
 	}
 }
 
@@ -159,10 +160,31 @@ func TestViewNarrowTruncatesError(t *testing.T) {
 	t.Parallel()
 	m := listed(t, newTestModel(), []app.Info{{
 		Name: mustName(t, "work"), Spec: vm.DefaultSpec(),
-		Error: "the guest did not answer on SSH within 5m0s\nsee the log",
+		Err: errors.New("the guest did not answer on SSH within 5m0s\nsee the log"),
 	}})
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 60, Height: 24})
 	checkGolden(t, m, "narrow")
+}
+
+func TestViewLastErrorIsOneLine(t *testing.T) {
+	t.Parallel()
+	// Several failures, each rendered on its own line, and a translatable
+	// one: the cell joins the lines with the separator of the warnings.
+	failure := errors.Join(
+		fmt.Errorf("mount: %w", vm.ErrUnsupportedPath),
+		errors.New("stop the virtual machine: context deadline exceeded"),
+	)
+	m := listed(t, newTestModel(), []app.Info{
+		{Name: mustName(t, "work"), Spec: vm.DefaultSpec(), Err: failure},
+		{Name: mustName(t, "dev"), Spec: vm.DefaultSpec()},
+	})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 24})
+	got := screen(m)
+	want := "> work  stopped  2     4GiB    20GiB  mount: unsupported host path; stop the virtual machine: context deadline exceeded\n" +
+		"  dev   stopped  2     4GiB    20GiB\n"
+	if !strings.Contains(got, want) {
+		t.Errorf("view does not contain the rows\n%s\ngot:\n%s", want, got)
+	}
 }
 
 func TestViewScrollsToSelection(t *testing.T) {

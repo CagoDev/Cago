@@ -68,7 +68,20 @@ func serve(t *testing.T, b api.Backend) *api.Client {
 // serveOn is serve with a given listener.
 func serveOn(t *testing.T, b api.Backend, l *listener) *api.Client {
 	t.Helper()
-	srv := &http.Server{Handler: api.NewHandler(b)}
+	return serveHandlerOn(t, api.NewHandler(b), l)
+}
+
+// serveHandler is serve with a handler of the test's own in place of the
+// api's, for example one that answers as an agent of an earlier version.
+func serveHandler(t *testing.T, h http.Handler) *api.Client {
+	t.Helper()
+	return serveHandlerOn(t, h, newListener())
+}
+
+// serveHandlerOn serves h on l and returns a client connected to it.
+func serveHandlerOn(t *testing.T, h http.Handler, l *listener) *api.Client {
+	t.Helper()
+	srv := &http.Server{Handler: h}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)

@@ -8,11 +8,15 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
 	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/mount"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
@@ -160,12 +164,13 @@ type agent struct {
 	tearingDown bool // see beginTeardown
 	final       bool // Run has let go of the virtual machine; see Run
 	state       vm.State
-	// lastErr describes why the virtual machine failed. It is kept until the
-	// next start, also once the virtual machine has stopped.
-	lastErr string
+	// lastErr is why the virtual machine failed, or nil. It is kept until
+	// the next start, also once the virtual machine has stopped. Several
+	// failures are combined with errors.Join.
+	lastErr error
 	// unreported is the part of lastErr that no state change has carried
-	// yet; the final one does.
-	unreported string
+	// yet, or nil; the final one does.
+	unreported error
 	ssh        *guestConn // the agent's own connection to the guest, or nil
 	// mounts are the active mounts by host directory, as first requested.
 	mounts map[string]*mount.Mount
@@ -204,8 +209,8 @@ func Run(ctx context.Context, cfg Config) error {
 	defer unlock()
 	if cfg.Prepare != nil {
 		if err := cfg.Prepare(ctx); err != nil {
-			err = fmt.Errorf("prepare virtual machine %s: %w", cfg.Name, err)
-			if saveErr := cfg.Store.SaveState(cfg.Name, store.State{State: vm.Stopped, Error: err.Error()}); saveErr != nil {
+			err = l10n.Wrap(err, msgPrepare, l10n.Data{"Name": cfg.Name.String()})
+			if saveErr := cfg.Store.SaveState(cfg.Name, store.State{State: vm.Stopped, Err: err}); saveErr != nil {
 				err = fmt.Errorf("%w; %w", err, saveErr)
 			}
 			return err
@@ -282,7 +287,82 @@ const exitGrace = 2 * time.Second
 
 // errShutDownDuringBoot is the failure of a guest that shut down by itself
 // before it was ready.
-var errShutDownDuringBoot = errors.New("the guest shut down during boot")
+var errShutDownDuringBoot = l10n.NewError(msgShutDownDuringBoot, nil)
+
+// The failures of the virtual machine that the agent reports to clients and
+// records in the runtime state.
+var (
+	msgPrepare = &i18n.Message{
+		ID:          "agent.prepare",
+		Description: "Error: the work before starting the virtual machine Name, such as checking QEMU and growing the disk, failed. The reason follows after a colon.",
+		Other:       "prepare virtual machine {{.Name}}",
+	}
+	msgShutDownDuringBoot = &i18n.Message{
+		ID:          "agent.guestShutDown",
+		Description: "Error: the system in the virtual machine shut down by itself before it was ready.",
+		Other:       "the guest shut down during boot",
+	}
+	msgWaitCloudInit = &i18n.Message{
+		ID:          "agent.waitCloudInit",
+		Description: "Error: waiting for cloud-init, which sets up the virtual machine on its first boot, failed. The reason follows after a colon.",
+		Other:       "wait for cloud-init",
+	}
+	msgCloudInitKilled = &i18n.Message{
+		ID:          "agent.cloudInitKilled",
+		Description: "Error: cloud-init in the virtual machine was killed, as when the system shuts down. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines.",
+		Other:       "cloud-init was killed (exit status {{.Status}}): {{.Output}}",
+	}
+	msgCloudInitFailed = &i18n.Message{
+		ID:          "agent.cloudInitFailed",
+		Description: "Error: cloud-init in the virtual machine failed. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines.",
+		Other:       "cloud-init failed with exit status {{.Status}}: {{.Output}}",
+	}
+	msgConnectGuest = &i18n.Message{
+		ID:          "agent.connectGuest",
+		Description: "Error: the agent could not connect to the system in the virtual machine. The reason follows after a colon.",
+		Other:       "connect to the guest",
+	}
+	msgSSHNotReady = &i18n.Message{
+		ID:          "agent.sshNotReady",
+		Description: "Error: the SSH server in the virtual machine did not answer within Timeout, a Go duration such as 5m0s. The last reason follows after a colon.",
+		Other:       "guest SSH server not ready after {{.Timeout}}",
+	}
+	msgStopMachine = &i18n.Message{
+		ID:          "agent.stopMachine",
+		Description: "Error: stopping the virtual machine failed. The reason follows after a colon.",
+		Other:       "stop the virtual machine",
+	}
+	msgAgentFor = &i18n.Message{
+		ID:          "agent.agentFor",
+		Description: "Error: the background process for the virtual machine Name could not take charge of it, for example because another one runs it. The reason follows after a colon.",
+		Other:       "agent for {{.Name}}",
+	}
+	msgConnectSSHServer = &i18n.Message{
+		ID:          "agent.connectSSHServer",
+		Description: "Error: a connection to the SSH server in the virtual machine could not be made. The reason follows after a colon.",
+		Other:       "connect to the guest's SSH server",
+	}
+	msgNotRunningState = &i18n.Message{
+		ID:          "agent.notRunningState",
+		Description: "Error: an operation needs a running virtual machine. State is the state the virtual machine is in, as a fixed English word: stopped, starting or stopping.",
+		Other:       "virtual machine is not running (it is {{.State}})",
+	}
+	msgShuttingDown = &i18n.Message{
+		ID:          "agent.shuttingDown",
+		Description: "Error: an operation needs a running virtual machine, and the virtual machine is shutting down.",
+		Other:       "virtual machine is not running (it is shutting down)",
+	}
+	msgMount = &i18n.Message{
+		ID:          "agent.mount",
+		Description: "Error: the host directory Dir, a Windows path, could not be made available in the virtual machine. The reason follows after a colon.",
+		Other:       "mount {{.Dir}}",
+	}
+	msgMountNotReady = &i18n.Message{
+		ID:          "agent.mountNotReady",
+		Description: "Error: making a host directory available in the virtual machine took longer than Timeout, a Go duration such as 1m0s.",
+		Other:       "the mount was not ready within {{.Timeout}}",
+	}
+)
 
 // run boots the virtual machine and keeps it running until a stop is
 // requested, the boot fails or the machine exits by itself. It returns why
@@ -386,7 +466,7 @@ func (a *agent) teardown() error {
 	a.watching.Wait()
 	if err := a.cfg.Machine.Stop(ctx); err != nil {
 		a.log.Error("stop the virtual machine", "err", err)
-		return fmt.Errorf("stop the virtual machine: %w", err)
+		return l10n.Wrap(err, msgStopMachine, nil)
 	}
 	return nil
 }
@@ -412,11 +492,11 @@ func waitTimeout(wg *sync.WaitGroup, d time.Duration) bool {
 // store's VMPaths(name).Lock.
 func lock(st *store.Store, name vm.Name) (unlock func() error, err error) {
 	if err := os.MkdirAll(st.RunDir(), 0o755); err != nil {
-		return nil, fmt.Errorf("agent for %s: %w", name, err)
+		return nil, l10n.Wrap(err, msgAgentFor, l10n.Data{"Name": name.String()})
 	}
 	unlock, err = platform.TryLock(st.VMPaths(name).Lock)
 	if err != nil {
-		return nil, fmt.Errorf("agent for %s: %w", name, err)
+		return nil, l10n.Wrap(err, msgAgentFor, l10n.Data{"Name": name.String()})
 	}
 	return unlock, nil
 }
@@ -450,19 +530,21 @@ func (a *agent) waitCloudInit(ctx context.Context, client *guestssh.Client) erro
 	status, err := client.Exec(ctx, "cloud-init status --wait", guestssh.Options{Stdout: &out, Stderr: &out})
 	switch {
 	case err != nil && ctx.Err() == nil:
-		return &connLostError{fmt.Errorf("wait for cloud-init: %w", err)}
+		return &connLostError{l10n.Wrap(err, msgWaitCloudInit, nil)}
 	case err != nil:
-		return fmt.Errorf("wait for cloud-init: %w", err)
+		return l10n.Wrap(err, msgWaitCloudInit, nil)
 	case status.Code == 0:
 		return nil
 	case status.Code == 2:
 		a.log.Warn("cloud-init finished with recoverable errors", "output", out.String())
 		return nil
-	case status.Signal != "" || status.Code > 128:
-		// Killed, as programs are when the guest shuts down.
-		return &connLostError{fmt.Errorf("cloud-init was killed (exit status %d): %s", status.Code, out.String())}
 	}
-	return fmt.Errorf("cloud-init failed with exit status %d: %s", status.Code, out.String())
+	data := l10n.Data{"Status": strconv.Itoa(status.Code), "Output": out.String()}
+	if status.Signal != "" || status.Code > 128 {
+		// Killed, as programs are when the guest shuts down.
+		return &connLostError{l10n.NewError(msgCloudInitKilled, data)}
+	}
+	return l10n.NewError(msgCloudInitFailed, data)
 }
 
 // waitSSH connects to the guest's SSH server, retrying while the guest
@@ -478,7 +560,7 @@ func (a *agent) waitSSH(ctx context.Context) (*guestssh.Client, error) {
 			return client, nil
 		}
 		if errors.Is(err, guestssh.ErrHostKeyMismatch) || errors.Is(err, guestssh.ErrNoKnownHostKey) {
-			return nil, fmt.Errorf("connect to the guest: %w", err)
+			return nil, l10n.Wrap(err, msgConnectGuest, nil)
 		}
 		a.log.Debug("guest SSH server not ready", "err", err)
 		retry := time.NewTimer(sshRetryInterval)
@@ -486,7 +568,7 @@ func (a *agent) waitSSH(ctx context.Context) (*guestssh.Client, error) {
 		case <-retry.C:
 		case <-ctx.Done():
 			retry.Stop()
-			return nil, fmt.Errorf("guest SSH server not ready after %v: %w", a.cfg.SSHTimeout, err)
+			return nil, l10n.Wrap(err, msgSSHNotReady, l10n.Data{"Timeout": a.cfg.SSHTimeout.String()})
 		}
 	}
 }
@@ -534,26 +616,26 @@ func (a *agent) applyLocked(in vm.Input) {
 	}
 	a.state = next
 	if next == vm.Starting {
-		a.lastErr = ""
+		a.lastErr = nil
 	}
 	for i, ev := range events {
 		if sc, ok := ev.(vm.StateChanged); ok {
 			if next == vm.Stopped {
 				// Errors without a state change of their own, such as one
 				// while stopping, are reported with the final state.
-				if sc.Error == "" {
-					sc.Error = a.unreported
+				if sc.Err == nil {
+					sc.Err = a.unreported
 					events[i] = sc
 				}
-				a.unreported = ""
+				a.unreported = nil
 			}
-			if sc.Error != "" {
+			if sc.Err != nil {
 				// It replaces what was recorded before.
-				a.unreported = ""
-				a.lastErr = sc.Error
+				a.unreported = nil
+				a.lastErr = sc.Err
 			}
-			if sc.Error != "" {
-				a.log.Error("state changed", "from", sc.From, "to", sc.To, "err", sc.Error)
+			if sc.Err != nil {
+				a.log.Error("state changed", "from", sc.From, "to", sc.To, "err", sc.Err.Error())
 			} else {
 				a.log.Info("state changed", "from", sc.From, "to", sc.To)
 			}
@@ -568,17 +650,19 @@ func (a *agent) applyLocked(in vm.Input) {
 func (a *agent) recordError(err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.lastErr == "" {
-		a.lastErr = err.Error()
-	} else {
-		a.lastErr += "; " + err.Error()
-	}
-	if a.unreported == "" {
-		a.unreported = err.Error()
-	} else {
-		a.unreported += "; " + err.Error()
-	}
+	a.lastErr = joinErr(a.lastErr, err)
+	a.unreported = joinErr(a.unreported, err)
 	a.saveStateLocked()
+}
+
+// joinErr adds err to errs, the failures so far, if any: the result is
+// err alone, or both combined with errors.Join, so that each is shown on a
+// line of its own.
+func joinErr(errs, err error) error {
+	if errs == nil {
+		return err
+	}
+	return errors.Join(errs, err)
 }
 
 // saveStateLocked records the current state in the store. a.mu must be
@@ -593,7 +677,7 @@ func (a *agent) saveStateLocked() {
 	if a.state == vm.Stopped {
 		pid = 0
 	}
-	st := store.State{State: a.state, PID: pid, Error: a.lastErr}
+	st := store.State{State: a.state, PID: pid, Err: a.lastErr}
 	if err := a.cfg.Store.SaveState(a.cfg.Name, st); err != nil {
 		a.log.Error("record state", "err", err)
 	}
@@ -603,7 +687,7 @@ func (a *agent) saveStateLocked() {
 func (a *agent) Status() api.Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return api.Status{State: a.state, Error: a.lastErr, PID: a.cfg.PID}
+	return api.Status{State: a.state, Err: a.lastErr, PID: a.cfg.PID}
 }
 
 // Watch implements api.Backend.
@@ -630,26 +714,48 @@ func (a *agent) Stop(context.Context) error {
 // DialSSH implements api.Backend.
 func (a *agent) DialSSH(ctx context.Context) (net.Conn, error) {
 	if err := a.checkRunning(); err != nil {
-		return nil, fmt.Errorf("connect to the guest's SSH server: %w", err)
+		return nil, l10n.Wrap(err, msgConnectSSHServer, nil)
 	}
 	return a.cfg.Machine.DialGuest(ctx, 22)
 }
 
-// checkRunning returns an error wrapping api.ErrNotRunning unless the
+// checkRunning returns an error matching api.ErrNotRunning unless the
 // virtual machine is running.
-func (a *agent) checkRunning() error {
+func (a *agent) checkRunning() error { return a.checkRunningBecause(nil) }
+
+// checkRunningBecause is checkRunning, but the error, if any, also gives
+// cause, if not nil, as what the virtual machine no longer running has
+// ended: its message is followed by that of cause.
+func (a *agent) checkRunningBecause(cause error) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.checkRunningLocked()
+	return a.notRunningLocked(cause)
 }
 
 // checkRunningLocked is checkRunning with a.mu held.
-func (a *agent) checkRunningLocked() error {
+func (a *agent) checkRunningLocked() error { return a.notRunningLocked(nil) }
+
+// notRunningLocked is checkRunningBecause with a.mu held.
+func (a *agent) notRunningLocked(cause error) error {
 	switch {
 	case a.state != vm.Running:
-		return fmt.Errorf("%w (it is %v)", api.ErrNotRunning, a.state)
+		return &notRunningError{l10n.Wrap(cause, msgNotRunningState, l10n.Data{"State": a.state.String()})}
 	case a.tearingDown:
-		return fmt.Errorf("%w (it is shutting down)", api.ErrNotRunning)
+		return &notRunningError{l10n.Wrap(cause, msgShuttingDown, nil)}
 	}
 	return nil
 }
+
+// notRunningError is an error, whose message says that the virtual machine
+// is not running, that matches api.ErrNotRunning with errors.Is. It adds no
+// text of its own, so that Localizer.Error translates the error it wraps.
+type notRunningError struct{ err error }
+
+func (e *notRunningError) Error() string { return e.err.Error() }
+
+// Unwrap returns the error that says that the virtual machine is not
+// running.
+func (e *notRunningError) Unwrap() error { return e.err }
+
+// Is reports whether target is api.ErrNotRunning.
+func (e *notRunningError) Is(target error) bool { return target == api.ErrNotRunning }

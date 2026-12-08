@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
@@ -69,8 +70,39 @@ func TestAgentConfigPreparesTheBundledQEMU(t *testing.T) {
 
 func TestAgentConfigReportsAMissingKey(t *testing.T) {
 	st, name, spec := newVM(t)
-	if _, err := agentConfig(st, name, spec); !errors.Is(err, os.ErrNotExist) {
+	_, err := agentConfig(st, name, spec)
+	if !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("agentConfig without keys = %v, want an error wrapping os.ErrNotExist", err)
+	}
+	// The error is recorded as the failure of the virtual machine: it is
+	// translatable.
+	checkKeyError(t, err, "main.userKey", "user SSH key: ")
+
+	if err := os.MkdirAll(st.SSHDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(st.SSHDir(), userKeyFile), []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = agentConfig(st, name, spec)
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("agentConfig without a host key = %v, want an error wrapping os.ErrNotExist", err)
+	}
+	checkKeyError(t, err, "main.hostKey", "recorded SSH host key: ")
+}
+
+// checkKeyError checks that err has the message id and reads prefix,
+// followed by the English text of its cause, also when localized.
+func checkKeyError(t *testing.T, err error, id, prefix string) {
+	t.Helper()
+	if err == nil {
+		t.Fatal("got no error")
+	}
+	if enc := l10n.Encode(err); enc == nil || enc.ID != id {
+		t.Errorf("error encodes as %+v, want the message %s", enc, id)
+	}
+	if got := l10n.New().Error(err); !strings.HasPrefix(got, prefix) || got != err.Error() {
+		t.Errorf("Localizer.Error = %q, want %q followed by the cause, as Error() = %q", got, prefix, err.Error())
 	}
 }
 
@@ -84,7 +116,7 @@ func TestRecordFailureRecordsTheErrorAsStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if state.State != vm.Stopped || state.Error != failure.Error() {
+	if state.State != vm.Stopped || state.Err == nil || state.Err.Error() != failure.Error() {
 		t.Errorf("recorded state = %+v, want stopped with %q", state, failure)
 	}
 }

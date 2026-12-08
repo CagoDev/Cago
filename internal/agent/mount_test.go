@@ -16,6 +16,7 @@ import (
 	"github.com/CagoDev/cago/internal/agent/agenttest"
 	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
 )
@@ -27,8 +28,18 @@ func TestEnsureMountAndDialSSHNeedARunningVM(t *testing.T) {
 		release := h.startGated()
 		defer release()
 
-		if _, err := h.client.EnsureMount(context.Background(), t.TempDir()); !errors.Is(err, api.ErrNotRunning) {
+		dir := t.TempDir()
+		_, err := h.client.EnsureMount(context.Background(), dir)
+		if !errors.Is(err, api.ErrNotRunning) {
 			t.Errorf("EnsureMount while starting = %v, want ErrNotRunning", err)
+		}
+		// The reason reaches the client translatable.
+		if ids := messageIDs(err); !slices.Equal(ids, []string{"agent.mount", "agent.notRunningState"}) {
+			t.Errorf("EnsureMount error has the messages %q, want [agent.mount agent.notRunningState]", ids)
+		}
+		want := "ensure mount: agent: mount " + dir + ": virtual machine is not running (it is starting)"
+		if got := l10n.New().Error(err); got != want {
+			t.Errorf("Localizer.Error(EnsureMount error) = %q, want %q", got, want)
 		}
 		if conn, err := h.client.DialSSH(context.Background()); !errors.Is(err, api.ErrNotRunning) {
 			if conn != nil {
@@ -427,10 +438,20 @@ func TestVMEndingWhileAMountIsPending(t *testing.T) {
 				synctest.Wait()
 
 				tc.end(h)
-				if err := <-result; !errors.Is(err, api.ErrNotRunning) {
+				err := <-result
+				if !errors.Is(err, api.ErrNotRunning) {
 					t.Errorf("pending EnsureMount = %v, want ErrNotRunning", err)
 				} else if n := strings.Count(err.Error(), api.ErrNotRunning.Error()); n != 1 {
 					t.Errorf("pending EnsureMount = %v, which says %d times that the VM is not running", err, n)
+				}
+				// The reason that the VM is not running, followed by why the
+				// mount ended, stays translatable.
+				ids := messageIDs(err)
+				if len(ids) < 2 || ids[0] != "agent.mount" || ids[1] != "agent.notRunningState" && ids[1] != "agent.shuttingDown" {
+					t.Errorf("pending EnsureMount error has the messages %q, want agent.mount, then why the VM is not running", ids)
+				}
+				if got := l10n.New().Error(err); got != err.Error() {
+					t.Errorf("Localizer.Error(pending EnsureMount) = %q, want %q", got, err.Error())
 				}
 				if err := h.wait(); !errors.Is(err, tc.wantErr) || (tc.wantErr == nil) != (err == nil) {
 					t.Errorf("Run = %v, want %v", err, tc.wantErr)

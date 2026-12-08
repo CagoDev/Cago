@@ -2,10 +2,13 @@ package api_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,6 +16,7 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -27,7 +31,7 @@ func collect(ch <-chan vm.Event) []vm.Event {
 
 // sampleEvents holds a value of every vm event type, with every field set.
 var sampleEvents = []vm.Event{
-	vm.StateChanged{From: vm.Starting, To: vm.Stopping, Error: "boot timed out"},
+	vm.StateChanged{From: vm.Starting, To: vm.Stopping, Err: fmt.Errorf("boot: %w", vm.ErrUnsupportedPath)},
 	vm.Progress{Stage: vm.StageProvisioning},
 }
 
@@ -94,11 +98,54 @@ func TestEveryVMEventTypeRoundTrips(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Events: %v", err)
 		}
-		if got := collect(sub.Events()); !reflect.DeepEqual(got, sampleEvents) {
-			t.Errorf("events = %#v, want %#v", got, sampleEvents)
+		// An error arrives as a restored error, not the value sent: the
+		// events are compared by their JSON form, which holds the encoded
+		// error with its messages.
+		got := collect(sub.Events())
+		if g, w := jsonOf(t, got), jsonOf(t, sampleEvents); g != w {
+			t.Errorf("events = %s, want %s", g, w)
+		}
+		for i, ev := range got {
+			if sc, ok := ev.(vm.StateChanged); ok {
+				checkTranslatable(t, sc.Err, sampleEvents[i].(vm.StateChanged).Err, "boot: unsupported host path")
+			}
 		}
 		if err := sub.Err(); err != nil {
 			t.Errorf("Err = %v", err)
+		}
+	})
+}
+
+// jsonOf returns the JSON form of v.
+func jsonOf(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestStateChangedFromAnOlderAgent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// An agent of an earlier version sends the error only as text.
+		c := serveHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			_, _ = w.Write([]byte(`{"type":"state","data":"starting"}` + "\n" +
+				`{"type":"state-changed","data":{"from":"starting","to":"stopping","error":"boot timed out"}}` + "\n"))
+		}))
+		sub, err := c.Events(context.Background())
+		if err != nil {
+			t.Fatalf("Events: %v", err)
+		}
+		got := collect(sub.Events())
+		if len(got) != 1 {
+			t.Fatalf("events = %#v, want one", got)
+		}
+		sc, ok := got[0].(vm.StateChanged)
+		if !ok || sc.From != vm.Starting || sc.To != vm.Stopping || sc.Err == nil || l10n.New().Error(sc.Err) != "boot timed out" {
+			t.Errorf("event = %#v, want starting -> stopping with boot timed out", got[0])
 		}
 	})
 }

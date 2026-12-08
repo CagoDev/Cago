@@ -11,8 +11,10 @@ import (
 	"github.com/goccy/go-yaml/parser"
 )
 
-// formatVersion is the file format version this build reads and writes. Every
-// configuration file carries it in its version field (architecture §4.8.2).
+// formatVersion is the format version of the configuration files (config.yaml
+// and vm.yaml) that this build reads and writes. Every configuration file
+// carries it in its version field (architecture §4.8.2). state.json has a
+// version of its own, stateVersion.
 const formatVersion = 1
 
 // ErrUnsupportedVersion is returned (wrapped) when a file has a format
@@ -35,7 +37,7 @@ func readVersion(data []byte) (int, error) {
 	if err := yaml.UnmarshalWithOptions(data, &header, decimalInts()); err != nil {
 		return 0, err
 	}
-	return checkVersion(header.Version)
+	return checkVersion(header.Version, formatVersion)
 }
 
 // checkPlainYAML rejects YAML features that configuration files have no use
@@ -98,16 +100,16 @@ func decimalInts() yaml.DecodeOption {
 	})
 }
 
-// checkVersion checks a decoded version field, nil if it was absent, and
-// returns its value.
-func checkVersion(version *int) (int, error) {
+// checkVersion checks a decoded version field, nil if it was absent, of a
+// file whose newest format version is current, and returns its value.
+func checkVersion(version *int, current int) (int, error) {
 	if version == nil {
 		return 0, errors.New("missing version field")
 	}
 	v := *version
-	if v > formatVersion {
+	if v > current {
 		return 0, fmt.Errorf("%w %d: this version of Cago supports version %d; upgrade Cago",
-			ErrUnsupportedVersion, v, formatVersion)
+			ErrUnsupportedVersion, v, current)
 	}
 	if v < 1 {
 		return 0, fmt.Errorf("invalid version %d", v)

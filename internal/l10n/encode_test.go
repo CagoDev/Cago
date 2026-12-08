@@ -89,3 +89,35 @@ func TestDecodeUnknownMessage(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
+
+func TestRestore(t *testing.T) {
+	t.Parallel()
+	inner := l10n.NewError(msgNoDisk, l10n.Data{"Path": "x"})
+	loc := l10n.NewFromFS(t, encodeLocales, "zh-CN")
+	for _, tc := range []struct {
+		name string
+		enc  *l10n.Encoded
+		text string
+		want string // "" means a nil error
+	}{
+		{"encoded form", l10n.Encode(inner), "the disk x is missing", "磁盘 x 不存在"},
+		{"text only, as from an older Cago", nil, "boom", "boom"},
+		{"nothing", nil, "", ""},
+		{"empty encoded form", &l10n.Encoded{}, "", ""},
+		{"empty encoded form and text", &l10n.Encoded{}, "boom", "boom"},
+		{"empty message", l10n.Encode(errors.New("")), "", ""},
+	} {
+		err := l10n.Restore(tc.enc, tc.text)
+		if tc.want == "" {
+			if err != nil {
+				t.Errorf("%s: Restore = %q, want nil", tc.name, err)
+			}
+			continue
+		}
+		if err == nil {
+			t.Errorf("%s: Restore = nil, want %q", tc.name, tc.want)
+		} else if got := loc.Error(err); got != tc.want {
+			t.Errorf("%s: Restore renders %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

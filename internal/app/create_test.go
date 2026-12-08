@@ -30,7 +30,7 @@ func TestCreateAddsAStoppedVMToTheList(t *testing.T) {
 			t.Fatalf("Create: %v", err)
 		}
 		got := e.info(n)
-		if got.Spec != spec || got.State != vm.Stopped || got.Error != "" {
+		if got.Spec != spec || got.State != vm.Stopped || got.Err != nil {
 			t.Errorf("List entry = %+v, want spec %+v, stopped, no error", got, spec)
 		}
 	})

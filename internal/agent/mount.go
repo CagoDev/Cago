@@ -3,10 +3,10 @@ package agent
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/CagoDev/cago/internal/api"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/mount"
 	"github.com/CagoDev/cago/internal/vm"
 )
@@ -29,7 +29,7 @@ func (a *agent) EnsureMount(ctx context.Context, hostDir string) (string, error)
 	for attempt := 0; ; attempt++ {
 		guestDir, call, root, err := a.findOrStartMount(hostDir)
 		if err != nil {
-			return "", fmt.Errorf("mount %s: %w", hostDir, err)
+			return "", mountErr(hostDir, err)
 		}
 		if call != nil {
 			select {
@@ -48,28 +48,32 @@ func (a *agent) EnsureMount(ctx context.Context, hostDir string) (string, error)
 				guestDir, err = dir, nil
 			}
 		}
-		if runErr := a.checkRunning(); runErr != nil {
+		// An error that says that the virtual machine is not running
+		// already is kept; any other one is given as what ended the mount.
+		var cause error
+		if !errors.Is(err, api.ErrNotRunning) {
+			cause = err
+		}
+		if runErr := a.checkRunningBecause(cause); runErr != nil {
 			// Teardown has begun: whatever the mount did, it is over.
-			if err == nil || !errors.Is(err, api.ErrNotRunning) {
-				err = joinRunErr(runErr, err)
+			if cause != nil || err == nil {
+				err = runErr
 			}
-			return "", fmt.Errorf("mount %s: %w", hostDir, err)
+			return "", mountErr(hostDir, err)
 		}
 		if err == nil {
 			return guestDir, nil
 		}
 		if attempt > 0 || sameDir(root, hostDir) {
-			return "", fmt.Errorf("mount %s: %w", hostDir, err)
+			return "", mountErr(hostDir, err)
 		}
 	}
 }
 
-// joinRunErr adds err, if not nil, to runErr, which wraps api.ErrNotRunning.
-func joinRunErr(runErr, err error) error {
-	if err == nil {
-		return runErr
-	}
-	return fmt.Errorf("%w: %w", runErr, err)
+// mountErr returns the error of a request to mount hostDir that failed
+// because of err.
+func mountErr(hostDir string, err error) error {
+	return l10n.Wrap(err, msgMount, l10n.Data{"Dir": hostDir})
 }
 
 // sameDir reports whether the host paths a and b name the same directory,
@@ -260,7 +264,7 @@ func (a *agent) tryMount(client *guestConn, hostDir, guestDir string) (*mount.Mo
 				<-r.m.Done() // ends, since its context is cancelled
 			}
 		})
-		r = result{err: fmt.Errorf("the mount was not ready within %v", mountStartTimeout)}
+		r = result{err: l10n.NewError(msgMountNotReady, l10n.Data{"Timeout": mountStartTimeout.String()})}
 	}
 	if r.err != nil {
 		cancel()

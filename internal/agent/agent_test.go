@@ -13,6 +13,7 @@ import (
 	"github.com/CagoDev/cago/internal/agent/agenttest"
 	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
@@ -105,7 +106,7 @@ func TestHostKeyMismatchFailsWithoutRetry(t *testing.T) {
 		if n := dials.Load(); n != 1 {
 			t.Errorf("DialGuest called %d times, want 1 (no retry)", n)
 		}
-		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(got.Error, guestssh.ErrHostKeyMismatch.Error()) {
+		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(errText(got.Err), guestssh.ErrHostKeyMismatch.Error()) {
 			t.Errorf("state.json = %+v, want stopped with the failure (%s)", got, guestssh.ErrHostKeyMismatch.Error())
 		}
 	})
@@ -145,12 +146,107 @@ func TestBootFailsWhenSSHIsNotReadyInTime(t *testing.T) {
 				failed = &sc
 			}
 		}
-		if failed == nil || failed.From != vm.Starting || failed.Error == "" {
+		if failed == nil || failed.From != vm.Starting || failed.Err == nil {
 			t.Errorf("Starting -> Stopping with an error not seen; got %+v", failed)
 		}
-		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(got.Error, "not ready") {
+		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(errText(got.Err), "guest SSH server not ready after 3m0s: ") {
 			t.Errorf("state.json = %+v, want stopped with the failure (%s)", got, "not ready")
 		}
+	})
+}
+
+func TestFailuresAreTranslatable(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(c *agenttest.Config) {
+			c.CloudInitResult = agenttest.CloudInitError
+			c.ShutdownDelay = 30 * time.Second
+		})
+		h.start(h.config())
+		sub := h.subscribe()
+		h.waitState(vm.Stopping)
+		synctest.Wait() // the machine takes 30 s to shut down
+		status, err := h.client.Status(context.Background())
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		_ = h.wait()
+
+		var event error
+		for _, sc := range stateChanges(collect(sub)) {
+			if sc.To == vm.Stopping {
+				event = sc.Err
+			}
+		}
+		// The output is shown without surrounding white space.
+		want := "cloud-init failed with exit status 1: status: error"
+		for _, f := range []struct {
+			where string
+			err   error
+		}{
+			{"the state change", event},
+			{"the status", status.Err},
+			{"state.json", h.loadState().Err},
+		} {
+			if got := l10n.New().Error(f.err); got != want {
+				t.Errorf("%s: Localizer.Error = %q, want %q", f.where, got, want)
+			}
+			if got := messageIDs(f.err); !slices.Equal(got, []string{"agent.cloudInitFailed"}) {
+				t.Errorf("%s: messages %q, want [agent.cloudInitFailed]", f.where, got)
+			}
+		}
+	})
+}
+
+func TestSeveralFailuresAreJoined(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(c *agenttest.Config) {
+			c.CloudInitDelay = time.Hour
+			c.ShutdownDelay = time.Hour
+		})
+		f := &freezingMachine{Machine: h.machine}
+		cfg := h.config()
+		cfg.Machine = f
+		cfg.StopTimeout = time.Minute
+		h.start(cfg)
+		synctest.Wait() // the agent waits for cloud-init
+		sub := h.subscribe()
+		f.drop()        // the connection breaks; the machine keeps running
+		synctest.Wait() // the agent waits to see whether the machine exits
+		if err := h.client.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if err := h.wait(); err == nil {
+			t.Fatal("Run = nil, want the boot failure")
+		}
+
+		// The boot failed without a state change of its own, then the
+		// shutdown took too long: the final state change and state.json
+		// carry both, each on its own line.
+		changes := stateChanges(collect(sub))
+		if len(changes) == 0 || changes[len(changes)-1].To != vm.Stopped {
+			t.Fatalf("state changes = %+v, want the last one to stopped", changes)
+		}
+		for _, f := range []struct {
+			where string
+			err   error
+		}{
+			{"the final state change", changes[len(changes)-1].Err},
+			{"state.json", h.loadState().Err},
+		} {
+			if enc := l10n.Encode(f.err); enc == nil || len(enc.Join) != 2 {
+				t.Errorf("%s: failure encodes as %+v, want two joined failures", f.where, enc)
+			}
+			if ids := messageIDs(f.err); !slices.Equal(ids, []string{"agent.waitCloudInit", "agent.stopMachine"}) {
+				t.Errorf("%s: failure has the messages %q, want [agent.waitCloudInit agent.stopMachine]", f.where, ids)
+			}
+			lines := strings.Split(l10n.New().Error(f.err), "\n")
+			if len(lines) != 2 || !strings.HasPrefix(lines[0], "wait for cloud-init: ") || !strings.HasPrefix(lines[1], "stop the virtual machine: ") {
+				t.Errorf("%s: failure = %q, want the boot failure and the stop failure on their own lines", f.where, lines)
+			}
+		}
+		<-h.machine.Done() // the stand-in's shutdown goes on
 	})
 }
 
@@ -176,12 +272,9 @@ func TestCloudInitFailureFailsTheBoot(t *testing.T) {
 				got = append(got, sc)
 			}
 		}
-		want := []vm.StateChanged{
-			{From: vm.Starting, To: vm.Stopping, Error: err.Error()},
-			{From: vm.Stopping, To: vm.Stopped},
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("state changes = %+v, want %+v", got, want)
+		if len(got) != 2 || got[0].From != vm.Starting || got[0].To != vm.Stopping || errText(got[0].Err) != err.Error() ||
+			got[1] != (vm.StateChanged{From: vm.Stopping, To: vm.Stopped}) {
+			t.Errorf("state changes = %+v, want starting -> stopping (%v) -> stopped", got, err)
 		}
 	})
 }
@@ -286,8 +379,12 @@ func TestPrepareFailure(t *testing.T) {
 		if err := agent.Run(context.Background(), cfg); !errors.Is(err, failure) {
 			t.Errorf("Run = %v, want an error wrapping %v", err, failure)
 		}
-		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(got.Error, failure.Error()) {
-			t.Errorf("state.json = %+v, want stopped with the failure", got)
+		got := h.loadState()
+		if want := "prepare virtual machine " + h.name.String() + ": " + failure.Error(); got.State != vm.Stopped || got.PID != 0 || l10n.New().Error(got.Err) != want {
+			t.Errorf("state.json = %+v, want stopped with the failure %q", got, want)
+		}
+		if ids := messageIDs(got.Err); !slices.Equal(ids, []string{"agent.prepare"}) {
+			t.Errorf("state.json failure has the messages %q, want [agent.prepare]", ids)
 		}
 		select {
 		case <-h.machine.Done():

@@ -66,6 +66,27 @@ func Decode(e *Encoded) error {
 	return &decodedError{enc: e}
 }
 
+// Restore returns the error recorded as enc and its English text, the two
+// forms in which an error is stored or sent: the error that enc encodes,
+// or, if enc is nil or empty, as when it was written by an older version
+// of Cago, an error with the message text. It returns nil if neither form
+// describes an error.
+func Restore(enc *Encoded, text string) error {
+	if enc != nil && !enc.empty() {
+		return Decode(enc)
+	}
+	if text != "" {
+		return errors.New(text)
+	}
+	return nil
+}
+
+// empty reports whether e describes no error: it has neither a message, a
+// text, a cause nor a list.
+func (e *Encoded) empty() bool {
+	return e.ID == "" && e.Text == "" && e.Cause == nil && len(e.Join) == 0
+}
+
 // decodedError is an error restored by Decode.
 type decodedError struct {
 	enc *Encoded

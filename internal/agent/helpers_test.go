@@ -15,6 +15,7 @@ import (
 	"github.com/CagoDev/cago/internal/agent/agenttest"
 	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/mount"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
@@ -175,6 +176,36 @@ func (h *harness) loadState() store.State {
 		h.t.Fatalf("LoadState: %v", err)
 	}
 	return s
+}
+
+// errText returns the English message of err, or "" if err is nil.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+// messageIDs returns the IDs of the l10n messages in err, in the order in
+// which its encoded form lists them. A failure that crossed a process
+// boundary keeps them.
+func messageIDs(err error) []string {
+	var ids []string
+	var walk func(e *l10n.Encoded)
+	walk = func(e *l10n.Encoded) {
+		if e == nil {
+			return
+		}
+		if e.ID != "" {
+			ids = append(ids, e.ID)
+		}
+		for _, j := range e.Join {
+			walk(j)
+		}
+		walk(e.Cause)
+	}
+	walk(l10n.Encode(err))
+	return ids
 }
 
 // guestShell connects guestssh through the agent's DialSSH, as the CLI does.

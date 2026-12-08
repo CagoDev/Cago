@@ -225,7 +225,7 @@ func (s *Service) launch(ctx context.Context, name vm.Name, progress func(vm.Pro
 		// An agent that failed at once may be gone before it could be
 		// reached; it has recorded why.
 		if mark := s.stateMark(name); mark.differs(before) && mark.state.State == vm.Stopped {
-			return nil, nil, s.startFailure(name, "", nil)
+			return nil, nil, s.startFailure(name, nil, nil)
 		}
 		if !time.Now().Before(deadline) {
 			return nil, nil, failed(msgStartFailed, name, after(msgAgentNoResponse, launchTimeout, err))
@@ -260,7 +260,7 @@ func (s *Service) follow(ctx context.Context, name vm.Name, sub *api.Subscriptio
 	if sub.State() == vm.Running {
 		return nil
 	}
-	var failure string
+	var failure error
 	for ev := range sub.Events() {
 		switch ev := ev.(type) {
 		case vm.Progress:
@@ -269,8 +269,8 @@ func (s *Service) follow(ctx context.Context, name vm.Name, sub *api.Subscriptio
 			if ev.To == vm.Running {
 				return nil
 			}
-			if ev.Error != "" {
-				failure = ev.Error
+			if ev.Err != nil {
+				failure = ev.Err
 			}
 		}
 	}
@@ -282,14 +282,14 @@ func (s *Service) follow(ctx context.Context, name vm.Name, sub *api.Subscriptio
 
 // startFailure returns the error of a start that ended without the virtual
 // machine running: the failure recorded by the agent, else failure (the
-// error of the last state change seen), else streamErr.
-func (s *Service) startFailure(name vm.Name, failure string, streamErr error) error {
-	if st, err := s.cfg.Store.LoadState(name); err == nil && st.Error != "" {
-		failure = st.Error
+// error of the last state change seen, or nil), else streamErr.
+func (s *Service) startFailure(name vm.Name, failure, streamErr error) error {
+	if st, err := s.cfg.Store.LoadState(name); err == nil && st.Err != nil {
+		failure = st.Err
 	}
 	switch {
-	case failure != "":
-		return failed(msgStartFailed, name, errors.New(failure))
+	case failure != nil:
+		return failed(msgStartFailed, name, failure)
 	case streamErr != nil:
 		return failed(msgStartFailed, name, streamErr)
 	}
@@ -314,9 +314,19 @@ func (s *Service) stateMark(name vm.Name) stateMark {
 	return m
 }
 
-// differs reports whether m and o are different versions.
+// differs reports whether m and o are different versions. The recorded
+// failures are compared by their text: each load restores a new error.
 func (m stateMark) differs(o stateMark) bool {
-	return m.state != o.state || !m.modTime.Equal(o.modTime)
+	return m.state.State != o.state.State || m.state.PID != o.state.PID ||
+		errText(m.state.Err) != errText(o.state.Err) || !m.modTime.Equal(o.modTime)
+}
+
+// errText returns the message of err, or "" if err is nil.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 // Stop stops the virtual machine called name and returns once it has

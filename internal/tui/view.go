@@ -112,12 +112,12 @@ func (m model) View() tea.View {
 	}
 	b.WriteString("\n")
 	if m.problem != "" {
-		b.WriteString(truncate(m.problem, m.width))
+		b.WriteString(m.line(m.problem, m.width))
 		b.WriteString("\n")
 	}
 	if m.quitting {
 		hint := m.loc.Plural(msgWaitingToQuit, m.running(), nil)
-		b.WriteString(m.styles.title.Render(truncate(hint, m.width)))
+		b.WriteString(m.styles.title.Render(m.line(hint, m.width)))
 		b.WriteString("\n")
 	}
 	if m.status != "" {
@@ -125,7 +125,7 @@ func (m model) View() tea.View {
 		if m.statusErr {
 			style = m.styles.statusErr
 		}
-		b.WriteString(style.Render(truncate(m.status, m.width)))
+		b.WriteString(style.Render(m.line(m.status, m.width)))
 		b.WriteString("\n")
 	}
 	switch {
@@ -194,7 +194,7 @@ func (m model) listView() string {
 			fmt.Sprint(info.Spec.CPUs),
 			info.Spec.Memory.String(),
 			info.Spec.Disk.String(),
-			info.Error,
+			m.loc.Error(info.Err),
 		})
 	}
 	last := len(header) - 1
@@ -214,7 +214,7 @@ func (m model) listView() string {
 		room = max(m.width-offset, 1)
 	}
 	for _, row := range rows[1:] {
-		row[last] = truncate(row[last], room)
+		row[last] = m.line(row[last], room)
 	}
 	var b strings.Builder
 	// Only the rows that fit are shown, scrolled so that the selection is
@@ -278,11 +278,20 @@ func stageShort(loc *l10n.Localizer, st vm.Stage) string {
 	return loc.Text(m, nil)
 }
 
-// truncate shortens s to at most width cells, marking the cut with an
-// ellipsis. Line breaks are replaced, so that the result is a single line.
-// A width of zero or less means no limit.
+// line renders s on a single line of at most width cells (see truncate).
+// The lines of s, such as those of several failures combined with
+// errors.Join, are joined with the translated separator of the problems in
+// the warning line.
+func (m model) line(s string, width int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	return truncate(strings.Join(lines, m.loc.Text(msgProblemSeparator, nil)), width)
+}
+
+// truncate shortens s, a single line, to at most width cells, marking the
+// cut with an ellipsis. Runs of white space become one space. A width of
+// zero or less means no limit.
 func truncate(s string, width int) string {
-	s = strings.Join(strings.Fields(strings.ReplaceAll(s, "\n", "; ")), " ")
+	s = strings.Join(strings.Fields(s), " ")
 	if width <= 0 || lipgloss.Width(s) <= width {
 		return s
 	}

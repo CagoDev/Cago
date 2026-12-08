@@ -6,6 +6,66 @@
 "vm.nameEmpty" = "invalid virtual machine name: name is empty"
 "vm.unsupportedPath" = "unsupported host path"
 
+["agent.agentFor"]
+description = "Error: the background process for the virtual machine Name could not take charge of it, for example because another one runs it. The reason follows after a colon."
+other = "agent for {{.Name}}"
+
+["agent.cloudInitFailed"]
+description = "Error: cloud-init in the virtual machine failed. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines."
+other = "cloud-init failed with exit status {{.Status}}: {{.Output}}"
+
+["agent.cloudInitKilled"]
+description = "Error: cloud-init in the virtual machine was killed, as when the system shuts down. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines."
+other = "cloud-init was killed (exit status {{.Status}}): {{.Output}}"
+
+["agent.connectGuest"]
+description = "Error: the agent could not connect to the system in the virtual machine. The reason follows after a colon."
+other = "connect to the guest"
+
+["agent.connectSSHServer"]
+description = "Error: a connection to the SSH server in the virtual machine could not be made. The reason follows after a colon."
+other = "connect to the guest's SSH server"
+
+["agent.guestShutDown"]
+description = "Error: the system in the virtual machine shut down by itself before it was ready."
+other = "the guest shut down during boot"
+
+["agent.mount"]
+description = "Error: the host directory Dir, a Windows path, could not be made available in the virtual machine. The reason follows after a colon."
+other = "mount {{.Dir}}"
+
+["agent.mountNotReady"]
+description = "Error: making a host directory available in the virtual machine took longer than Timeout, a Go duration such as 1m0s."
+other = "the mount was not ready within {{.Timeout}}"
+
+["agent.notRunningState"]
+description = "Error: an operation needs a running virtual machine. State is the state the virtual machine is in, as a fixed English word: stopped, starting or stopping."
+other = "virtual machine is not running (it is {{.State}})"
+
+["agent.prepare"]
+description = "Error: the work before starting the virtual machine Name, such as checking QEMU and growing the disk, failed. The reason follows after a colon."
+other = "prepare virtual machine {{.Name}}"
+
+["agent.shuttingDown"]
+description = "Error: an operation needs a running virtual machine, and the virtual machine is shutting down."
+other = "virtual machine is not running (it is shutting down)"
+
+["agent.sshNotReady"]
+description = "Error: the SSH server in the virtual machine did not answer within Timeout, a Go duration such as 5m0s. The last reason follows after a colon."
+other = "guest SSH server not ready after {{.Timeout}}"
+
+["agent.stopMachine"]
+description = "Error: stopping the virtual machine failed. The reason follows after a colon."
+other = "stop the virtual machine"
+
+["agent.waitCloudInit"]
+description = "Error: waiting for cloud-init, which sets up the virtual machine on its first boot, failed. The reason follows after a colon."
+other = "wait for cloud-init"
+
+["api.notRunning"]
+description = "Error: an operation needs a running virtual machine, and the virtual machine is not running."
+other = "virtual machine is not running"
+
 ["app.agentExited"]
 description = "Why a start failed: the background process that runs the virtual machine (the agent) exited Count times without accepting connections."
 other = "the agent exited without serving, {{.Count}} times"
@@ -162,6 +222,14 @@ other = "{{.Message}}: {{.Cause}}"
 description = "Error: the data directory of cago cannot be created or opened. The reason follows after a colon."
 other = "data directory"
 
+["main.diskShrink"]
+description = "Error: the disk of the virtual machine is larger than its configuration asks for, and disks cannot be made smaller. Current and Want are sizes such as 20GiB."
+other = "the disk cannot shrink: it has {{.Current}}, the configuration asks for {{.Want}}"
+
+["main.hostKey"]
+description = "Error: the SSH host key of the virtual machine that cago recorded when creating it cannot be read. The reason follows after a colon."
+other = "recorded SSH host key"
+
 ["main.noDataDir"]
 description = "Error: the user's home directory, in which the data directory .cago is kept, is unknown. Env is the name of the environment variable that chooses the data directory instead. The reason follows after a colon."
 other = "the data directory cannot be determined (set {{.Env}} to choose one)"
@@ -181,6 +249,90 @@ other = "the bundled QEMU {{.Version}}"
 ["main.startAgent"]
 description = "Error: the background process that runs the virtual machine Name could not be started. The reason follows after a colon."
 other = "start the agent of {{.Name}}"
+
+["main.userKey"]
+description = "Error: the user's SSH key, with which cago logs in to the virtual machine, cannot be read. The reason follows after a colon."
+other = "user SSH key"
+
+["qemu.baseImage"]
+description = "The base image file Path, from which the disk of a virtual machine is created, could not be used; the reason follows after a colon."
+other = "base image {{.Path}}"
+
+["qemu.connectNetwork"]
+description = "Connecting the network card of a virtual machine that is starting failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: connect network"
+
+["qemu.createDisk"]
+description = "Creating the disk of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: create disk"
+
+["qemu.createDiskAt"]
+description = "Creating the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: create disk {{.Path}}"
+
+["qemu.diskSizeOf"]
+description = "Reading the size of the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: size of disk {{.Path}}"
+
+["qemu.diskSmallerThanBase"]
+description = "The requested disk size is too small. Size and Base are sizes such as 20GiB."
+other = "disk size {{.Size}} is smaller than the base image ({{.Base}})"
+
+["qemu.exitedUnexpectedly"]
+description = "Why a running virtual machine ended: QEMU, the program that runs it, exited although nobody stopped it. Status is how it ended, such as \"exit status 1\", and is not translated; Log is the path of QEMU's error log. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: exited unexpectedly: {{.Status}} (see {{.Log}})"
+
+["qemu.exitedWhileStarting"]
+description = "Why a virtual machine did not start: QEMU, the program that runs it, exited during the start. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: exited while starting"
+
+["qemu.exitedWhileStartingStatus"]
+description = "Why a virtual machine did not start: QEMU, the program that runs it, exited during the start. Status is how it ended, such as \"exit status 1\", and is not translated; Log is the path of QEMU's error log. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: exited while starting: {{.Status}} (see {{.Log}})"
+
+["qemu.kill"]
+description = "Killing QEMU, the program that runs a virtual machine, failed while the virtual machine was being stopped; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: kill"
+
+["qemu.noAcceleratorAnswer"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. query-accelerators is the name of a QEMU command and is not translated. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: start: QEMU did not answer query-accelerators within {{.Timeout}}: timed out"
+
+["qemu.noNetworkConnection"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: start: QEMU did not connect its network card within {{.Timeout}}: timed out"
+
+["qemu.noQMPGreeting"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. QMP is QEMU's control protocol. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: start: QEMU sent no QMP greeting within {{.Timeout}}: timed out"
+
+["qemu.notBundledBuild"]
+description = "The QEMU program found is not the one that comes with Cago. Line is the version line it printed, in quotes; BuildID is the name of the expected build. Neither is translated. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: {{.Line}} is not the QEMU build bundled with Cago ({{.BuildID}})"
+
+["qemu.removeIncompleteDisk"]
+description = "Removing a disk file that could not be created completely failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: remove incomplete disk"
+
+["qemu.resizeDisk"]
+description = "Growing the disk of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: resize disk"
+
+["qemu.resizeDiskAt"]
+description = "Growing the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: resize disk {{.Path}}"
+
+["qemu.start"]
+description = "Starting QEMU, the program that runs a virtual machine, failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: start"
+
+["qemu.stoppedWhileStarting"]
+description = "Why a virtual machine did not start: it was stopped during the start. The \"qemu: \" prefix names the component; a translation may drop it."
+other = "qemu: stopped while starting"
+
+["qemu.timedOut"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. Shown on its own only rarely; the errors that name the step have messages of their own."
+other = "timed out"
 
 ["tui.busyDeleting"]
 description = "Status line, when a key asks for an operation on a virtual machine that is being deleted."

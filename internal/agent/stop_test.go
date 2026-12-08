@@ -160,10 +160,10 @@ func TestGuestCrash(t *testing.T) {
 		}
 		got := stateChanges(collect(sub))
 		if len(got) != 2 || got[0].From != vm.Running || got[0].To != vm.Stopping ||
-			!strings.Contains(got[0].Error, crash.Error()) || got[1] != (vm.StateChanged{From: vm.Stopping, To: vm.Stopped}) {
+			!strings.Contains(errText(got[0].Err), crash.Error()) || got[1] != (vm.StateChanged{From: vm.Stopping, To: vm.Stopped}) {
 			t.Errorf("state changes = %+v, want running -> stopping (with the crash) -> stopped", got)
 		}
-		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(got.Error, crash.Error()) {
+		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(errText(got.Err), crash.Error()) {
 			t.Errorf("state.json = %+v, want stopped with the failure (%s)", got, crash.Error())
 		}
 	})
@@ -205,7 +205,7 @@ func TestMachineFailingToStart(t *testing.T) {
 			t.Errorf("Run = %v, want an error wrapping %v", err, startErr)
 		}
 		got := stateChanges(collect(sub))
-		if len(got) != 2 || got[0].To != vm.Stopping || !strings.Contains(got[0].Error, startErr.Error()) || got[1].To != vm.Stopped {
+		if len(got) != 2 || got[0].To != vm.Stopping || !strings.Contains(errText(got[0].Err), startErr.Error()) || got[1].To != vm.Stopped {
 			t.Errorf("state changes = %+v, want starting -> stopping (with the error) -> stopped", got)
 		}
 	})
@@ -229,13 +229,13 @@ func TestStopTimeoutBoundsTheShutdown(t *testing.T) {
 			t.Error("Run = nil, want the error of the shutdown that timed out")
 		}
 		got := stateChanges(collect(sub))
-		if len(got) == 0 || got[len(got)-1].To != vm.Stopped || !strings.Contains(got[len(got)-1].Error, "stop the virtual machine") {
+		if len(got) == 0 || got[len(got)-1].To != vm.Stopped || !strings.Contains(errText(got[len(got)-1].Err), "stop the virtual machine") {
 			t.Errorf("state changes = %+v, want the last one to stopped with the stop error", got)
 		}
 		if d := time.Since(start); d < time.Minute || d > time.Minute+10*time.Second {
 			t.Errorf("Run returned %v after Stop, want about 1m", d)
 		}
-		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(got.Error, "stop the virtual machine") {
+		if got := h.loadState(); got.State != vm.Stopped || got.PID != 0 || !strings.Contains(errText(got.Err), "stop the virtual machine") {
 			t.Errorf("state.json = %+v, want stopped with the failure (%s)", got, "stop the virtual machine")
 		}
 		<-h.machine.Done() // the stand-in's shutdown goes on
@@ -334,7 +334,7 @@ func TestGuestEndingDuringBoot(t *testing.T) {
 				}
 				got := stateChanges(collect(sub))
 				if len(got) != 2 || got[0].From != vm.Starting || got[0].To != vm.Stopping ||
-					!strings.Contains(got[0].Error, tc.wantErr) || got[1] != (vm.StateChanged{From: vm.Stopping, To: vm.Stopped}) {
+					!strings.Contains(errText(got[0].Err), tc.wantErr) || got[1] != (vm.StateChanged{From: vm.Stopping, To: vm.Stopped}) {
 					t.Errorf("state changes = %+v, want starting -> stopping (%q) -> stopped", got, tc.wantErr)
 				}
 			})
@@ -352,13 +352,13 @@ func TestTheFailureIsKeptUntilTheNextStart(t *testing.T) {
 		h.start(h.config())
 		h.waitState(vm.Stopping)
 		synctest.Wait() // the machine takes 30 s to shut down
-		if s, err := h.client.Status(context.Background()); err != nil || !strings.Contains(s.Error, "cloud-init") {
+		if s, err := h.client.Status(context.Background()); err != nil || !strings.Contains(errText(s.Err), "cloud-init") {
 			t.Errorf("Status while stopping = %+v, %v; want the cloud-init failure", s, err)
 		}
 		if err := h.wait(); err == nil {
 			t.Fatal("Run = nil, want the cloud-init failure")
 		}
-		if s := h.loadState(); s.State != vm.Stopped || !strings.Contains(s.Error, "cloud-init") {
+		if s := h.loadState(); s.State != vm.Stopped || !strings.Contains(errText(s.Err), "cloud-init") {
 			t.Errorf("state.json after Run = %+v, want stopped with the cloud-init failure", s)
 		}
 
@@ -382,11 +382,11 @@ func TestStopAfterTheBootFailedKeepsTheFailure(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "cloud-init") {
 			t.Errorf("Run = %v, want the boot failure", err)
 		}
-		if s := h.loadState(); s.State != vm.Stopped || !strings.Contains(s.Error, "cloud-init") {
+		if s := h.loadState(); s.State != vm.Stopped || !strings.Contains(errText(s.Err), "cloud-init") {
 			t.Errorf("state.json = %+v, want stopped with the boot failure", s)
 		}
 		got := stateChanges(collect(sub))
-		if len(got) == 0 || got[len(got)-1].To != vm.Stopped || !strings.Contains(got[len(got)-1].Error, "cloud-init") {
+		if len(got) == 0 || got[len(got)-1].To != vm.Stopped || !strings.Contains(errText(got[len(got)-1].Err), "cloud-init") {
 			t.Errorf("state changes = %+v, want the last one to stopped with the boot failure", got)
 		}
 	})
@@ -448,14 +448,14 @@ func TestTheNextStartClearsTheRecordedFailure(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t, nil)
-		if err := h.store.SaveState(h.name, store.State{State: vm.Stopped, Error: "an earlier failure"}); err != nil {
+		if err := h.store.SaveState(h.name, store.State{State: vm.Stopped, Err: errors.New("an earlier failure")}); err != nil {
 			t.Fatal(err)
 		}
 		h.startGated()
 		if got, want := h.loadState(), (store.State{State: vm.Starting, PID: agentPID}); got != want {
 			t.Errorf("state.json once started = %+v, want %+v", got, want)
 		}
-		if s, err := h.client.Status(context.Background()); err != nil || s.Error != "" {
+		if s, err := h.client.Status(context.Background()); err != nil || s.Err != nil {
 			t.Errorf("Status once started = %+v, %v; want no error", s, err)
 		}
 	})

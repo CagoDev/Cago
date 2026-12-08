@@ -86,9 +86,11 @@ type Info struct {
 	Spec vm.Spec
 	// State is the lifecycle state.
 	State vm.State
-	// Error describes why the virtual machine last failed, if it did. It is
-	// kept until the next start.
-	Error string
+	// Err is why the virtual machine last failed, or nil if it did not. It
+	// is kept until the next start. It comes from the agent or the runtime
+	// state, restored so that Localizer.Error translates it; several
+	// failures are combined with errors.Join.
+	Err error
 }
 
 // List returns every virtual machine, sorted by name. Entries of the data
@@ -111,13 +113,13 @@ func (s *Service) List(ctx context.Context) (infos []Info, problems []error, err
 		if err != nil {
 			problems = append(problems, err)
 		}
-		info.State, info.Error = st.State, st.Error
+		info.State, info.Err = st.State, st.Err
 		// A recorded state other than Stopped is stale if the agent that
 		// recorded it no longer answers: it has died.
 		if st.State != vm.Stopped {
 			info.State = vm.Stopped
 			if status, ok := s.status(ctx, n); ok {
-				info.State, info.Error = status.State, status.Error
+				info.State, info.Err = status.State, status.Err
 			}
 		}
 		infos = append(infos, info)
