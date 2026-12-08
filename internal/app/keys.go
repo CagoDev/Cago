@@ -3,12 +3,12 @@ package app
 import (
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"golang.org/x/crypto/ssh"
 )
@@ -31,11 +31,11 @@ func (s *Service) userKey() (private []byte, public ssh.PublicKey, err error) {
 		private, err = createUserKey(s.cfg.Store.SSHDir())
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("user SSH key: %w", err)
+		return nil, nil, l10n.Wrap(err, msgUserKey, nil)
 	}
 	signer, err := ssh.ParsePrivateKey(private)
 	if err != nil {
-		return nil, nil, fmt.Errorf("user SSH key %s: %w", path, err)
+		return nil, nil, l10n.Wrap(err, msgUserKeyAt, l10n.Data{"Path": path})
 	}
 	return private, signer.PublicKey(), nil
 }

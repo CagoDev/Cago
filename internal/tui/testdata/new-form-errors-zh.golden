@@ -1,0 +1,12 @@
+新建虚拟机
+
+> 名称  Work 
+        虚拟机名称 "Work" 无效：必须以小写字母开头
+  CPU   0
+        CPU 数量必须在 1 到 128 之间，输入的是 0
+  内存  4G
+        大小 "4G" 无效：应为整数后接 B、KiB、MiB、GiB 或 TiB
+  磁盘  5GiB
+        磁盘必须在 10GiB 到 16TiB 之间，输入的是 5GiB
+
+tab 下一项 • shift+tab 上一项 • enter 创建 • esc 取消

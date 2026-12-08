@@ -1,6 +1,587 @@
+"app.busy" = "virtual machine is busy"
+"app.notRunning" = "virtual machine is not running"
+"vm.diskShrink" = "disk size cannot be reduced"
+"vm.invalidName" = "invalid virtual machine name"
+"vm.invalidSpec" = "invalid virtual machine specification"
+"vm.nameEmpty" = "invalid virtual machine name: name is empty"
+"vm.unsupportedPath" = "unsupported host path"
+
+["app.agentExited"]
+description = "Why a start failed: the background process that runs the virtual machine (the agent) exited Count times without accepting connections."
+other = "the agent exited without serving, {{.Count}} times"
+
+["app.agentNoResponse"]
+description = "Why a start failed; the underlying error follows after a colon. Timeout is a duration such as 30s."
+other = "the agent did not respond within {{.Timeout}}"
+
+["app.agentStillRunning"]
+description = "Why a delete failed; the underlying error follows after a colon. Timeout is a duration such as 1m30s."
+other = "its agent is still running after {{.Timeout}}"
+
+["app.connectFailed"]
+description = "Connecting to the virtual machine Name failed; the reason follows after a colon."
+other = "connect to {{.Name}}"
+
+["app.createDiskFailed"]
+description = "Creating the disk of a virtual machine failed; the reason follows after a colon."
+other = "create disk"
+
+["app.createFailed"]
+description = "Creating the virtual machine Name failed; the reason follows after a colon."
+other = "create {{.Name}}"
+
+["app.deleteFailed"]
+description = "Deleting the virtual machine Name failed; the reason follows after a colon."
+other = "delete {{.Name}}"
+
+["app.enterNeedsTerminal"]
+description = "\"enter\" is the name of a command and is not translated."
+other = "enter: an interactive shell needs a terminal"
+
+["app.generateHostKey"]
+description = "Generating the SSH host key of a new virtual machine failed; the reason follows after a colon."
+other = "generate host key"
+
+["app.launchAgentFailed"]
+description = "Launching the background process that runs the virtual machine failed; the reason follows after a colon."
+other = "launch the agent"
+
+["app.lockStillHeld"]
+description = "Why a start failed. Timeout is a duration such as 1m30s."
+other = "another agent or operation still holds its lock after {{.Timeout}}"
+
+["app.mountFailed"]
+description = "Mounting the host directory Dir in the virtual machine Name failed; the reason follows after a colon."
+other = "mount {{.Dir}} in {{.Name}}"
+
+["app.noCommand"]
+description = "A command was to be run in the virtual machine Name, but none was given."
+other = "run a command in {{.Name}}: no command given"
+
+["app.recordHostKey"]
+description = "Saving the SSH host key of a new virtual machine failed; the reason follows after a colon."
+other = "record host key"
+
+["app.recordedHostKey"]
+description = "The recorded SSH host key of the virtual machine could not be read; the reason follows after a colon."
+other = "recorded host key"
+
+["app.runCommandFailed"]
+description = "Running the command in the virtual machine Name failed; the reason follows after a colon."
+other = "run the command in {{.Name}}"
+
+["app.shellFailed"]
+description = "The interactive shell in the virtual machine Name failed; the reason follows after a colon."
+other = "shell in {{.Name}}"
+
+["app.startFailed"]
+description = "Starting the virtual machine Name failed; the reason follows after a colon."
+other = "start {{.Name}}"
+
+["app.stillRunning"]
+description = "Why a stop failed. Timeout is a duration such as 1m30s."
+other = "still running after {{.Timeout}}"
+
+["app.stopFailed"]
+description = "Stopping the virtual machine Name failed; the reason follows after a colon."
+other = "stop {{.Name}}"
+
+["app.stoppedBeforeReady"]
+description = "Why a start failed."
+other = "the virtual machine stopped before it was ready"
+
+["app.updateFailed"]
+description = "Changing the hardware of the virtual machine Name failed; the reason follows after a colon."
+other = "update {{.Name}}"
+
+["app.userKey"]
+description = "The user's SSH key could not be used; the reason follows after a colon."
+other = "user SSH key"
+
+["app.userKeyAt"]
+description = "The user's SSH key in the file Path could not be read; the reason follows after a colon."
+other = "user SSH key {{.Path}}"
+
+["app.writeSeed"]
+description = "Writing the cloud-init data (the seed) of a new virtual machine failed; the reason follows after a colon."
+other = "write seed"
+
+["cli.commandNeedsName"]
+description = "Error: a command was given after -- without choosing a virtual machine with -d <name>."
+other = "a command needs -d <name>"
+
+["cli.interrupted"]
+description = "Error shown when the user pressed Ctrl-C or Ctrl-Break while the virtual machine was starting or a session ran."
+other = "interrupted"
+
+["cli.mountSkipped"]
+description = "Shown when the current directory Dir, a Windows path, cannot be mounted in the virtual machine, so the shell starts in the home directory of the virtual machine instead."
+other = "{{.Dir}} cannot be mounted (network and device paths are not supported); the shell opens in the home directory"
+
+["cli.noCommand"]
+description = "Error: the command line ends with -- and no command after it."
+other = "no command after --"
+
+["cli.noSuchVM"]
+description = "Error: there is no virtual machine called Name."
+other = "no such VM: {{.Name}}"
+
+["cli.optionDNeedsName"]
+description = "Error: the option -d was given without the name of a virtual machine after it."
+other = "option -d needs a virtual machine name"
+
+["cli.optionDTwice"]
+description = "Error: the option -d appears more than once on the command line."
+other = "option -d given more than once"
+
+["cli.progress"]
+description = "A step of starting the virtual machine Name, shown on standard error while it boots. Stage is the step, such as \"Waiting for the virtual machine to boot\"."
+other = "starting {{.Name}}: {{.Stage}}"
+
+["cli.seeHelp"]
+description = "Shown after a mistake on the command line."
+other = "Run 'cago --help' for usage."
+
+["cli.unexpectedArgument"]
+description = "Error: Argument, in double quotes, is a command-line argument that is not an option. A command to run must be written after --."
+other = "unexpected argument {{.Argument}} (a command goes after --)"
+
+["cli.unknownOption"]
+description = "Error: Option is a command-line option that cago does not know, such as -x."
+other = "unknown option {{.Option}}"
+
+["cli.usage"]
+description = "The help of cago -h. Keep the command lines, the options and <name>, <command>, [args] untranslated, and align the descriptions in a column."
+other = "Usage:\n  cago                                open the TUI\n  cago -d <name>                      open a shell in the virtual machine <name>,\n                                      in the current directory, which is mounted\n  cago -d <name> -- <command> [args]  run a command in the virtual machine <name>,\n                                      in the current directory, which is mounted\n  cago -h | --help                    show this help\n\nEverything after -- is passed to the command untouched.\n\nExit status of a command run with --: the command's exit status, 125 if\nCago itself fails, or 128+N if the command was ended by signal N."
+
 ["l10n.cause"]
 description = "An error message followed by the error that caused it."
 other = "{{.Message}}: {{.Cause}}"
+
+["main.dataDir"]
+description = "Error: the data directory of cago cannot be created or opened. The reason follows after a colon."
+other = "data directory"
+
+["main.noDataDir"]
+description = "Error: the user's home directory, in which the data directory .cago is kept, is unknown. Env is the name of the environment variable that chooses the data directory instead. The reason follows after a colon."
+other = "the data directory cannot be determined (set {{.Env}} to choose one)"
+
+["main.qemuMissing"]
+description = "Error: the QEMU that comes with cago, of version Version, is not installed in the directory Dir."
+other = "the bundled QEMU {{.Version}} is not installed: {{.Dir}} does not exist"
+
+["main.qemuNotADirectory"]
+description = "Error: the QEMU that comes with cago, of version Version, is not installed: Dir, where it belongs, is a file."
+other = "the bundled QEMU {{.Version}} is not installed: {{.Dir}} is not a directory"
+
+["main.qemuUnreadable"]
+description = "Error: the directory of the QEMU that comes with cago, of version Version, cannot be checked. The reason follows after a colon."
+other = "the bundled QEMU {{.Version}}"
+
+["main.startAgent"]
+description = "Error: the background process that runs the virtual machine Name could not be started. The reason follows after a colon."
+other = "start the agent of {{.Name}}"
+
+["tui.busyDeleting"]
+description = "Status line, when a key asks for an operation on a virtual machine that is being deleted."
+other = "{{.Name}} is busy deleting; wait for it to finish"
+
+["tui.busySaving"]
+description = "Status line, when a key asks for an operation on a virtual machine whose hardware is being saved."
+other = "{{.Name}} is busy saving; wait for it to finish"
+
+["tui.busyStarting"]
+description = "Status line, when a key asks for an operation on a virtual machine that is being started."
+other = "{{.Name}} is busy starting; wait for it to finish"
+
+["tui.busyStopping"]
+description = "Status line, when a key asks for an operation on a virtual machine that is being stopped."
+other = "{{.Name}} is busy stopping; wait for it to finish"
+
+["tui.cancelling"]
+description = "Creation screen, after the user has cancelled the creation of a virtual machine."
+other = "Cancelling…"
+
+["tui.columnCPUs"]
+description = "Column header of the table of virtual machines: the number of CPUs. Short, upper case where the language has it."
+other = "CPUS"
+
+["tui.columnDisk"]
+description = "Column header of the table of virtual machines: the disk size. Short, upper case where the language has it."
+other = "DISK"
+
+["tui.columnLastError"]
+description = "Column header of the table of virtual machines: the last error of the virtual machine. Short, upper case where the language has it."
+other = "LAST ERROR"
+
+["tui.columnMemory"]
+description = "Column header of the table of virtual machines: the memory size. Short, upper case where the language has it."
+other = "MEMORY"
+
+["tui.columnName"]
+description = "Column header of the table of virtual machines: the name. Short, upper case where the language has it."
+other = "NAME"
+
+["tui.columnState"]
+description = "Column header of the table of virtual machines: the state, such as running. Short, upper case where the language has it."
+other = "STATE"
+
+["tui.confirmDelete"]
+description = "Question of the dialog that confirms the deletion of a stopped virtual machine."
+other = "Delete {{.Name}} and its disk?"
+
+["tui.confirmDeleteRunning"]
+description = "Question of the dialog that confirms the deletion of a virtual machine that is not stopped."
+other = "Delete {{.Name}} and its disk? It is running and will be stopped first."
+
+["tui.cpusNotNumber"]
+description = "Error below the CPUs field when its value is not a whole number."
+other = "CPUs must be a whole number"
+
+["tui.createCancelled"]
+description = "Status line, after the user cancelled the creation of a virtual machine."
+other = "Cancelled the creation of {{.Name}}"
+
+["tui.createFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why its creation failed."
+other = "Could not create {{.Name}}: {{.Reason}}"
+
+["tui.created"]
+description = "Status line, after a virtual machine has been created."
+other = "Created {{.Name}}"
+
+["tui.creating"]
+description = "Title of the creation screen; Name is the virtual machine being created."
+other = "Creating {{.Name}}"
+
+["tui.deleteFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why the deletion failed."
+other = "Could not delete {{.Name}}: {{.Reason}}"
+
+["tui.deleted"]
+description = "Status line, after a virtual machine has been deleted."
+other = "Deleted {{.Name}}"
+
+["tui.downloading"]
+description = "Creation screen, while the base image is downloaded and its size is not known; Done is the amount downloaded, such as 1.5 MiB."
+other = "Downloading the base image: {{.Done}}"
+
+["tui.downloadingOf"]
+description = "Creation screen, while the base image is downloaded; Done and Total are amounts such as 1.5 MiB, Percent the percentage downloaded."
+other = "Downloading the base image: {{.Done}} of {{.Total}} ({{.Percent}}%)"
+
+["tui.editHint"]
+description = "Note below the form that edits a stopped virtual machine."
+other = "The disk can only grow."
+
+["tui.editHintRunning"]
+description = "Note below the form that edits the virtual machine Name while it runs."
+other = "The disk can only grow. {{.Name}} is running; changes take effect on its next start."
+
+["tui.editTitle"]
+description = "Title of the form that edits the hardware of the virtual machine Name."
+other = "Edit {{.Name}}"
+
+["tui.enterFailed"]
+description = "Status line and error dialog. Name is a virtual machine whose shell could not be entered, Reason why."
+other = "Could not enter {{.Name}}: {{.Reason}}"
+
+["tui.enterLater"]
+description = "Status line, when the user asks to enter the shell of a virtual machine that is being started."
+other = "The shell of {{.Name}} opens once it has started"
+
+["tui.enterStopping"]
+description = "Status line, when the user asks to enter the shell of a virtual machine that is stopping."
+other = "{{.Name}} is stopping; enter it once it has stopped"
+
+["tui.entering"]
+description = "Written to the console before the shell of the virtual machine Name starts; Cago is the program."
+other = "Entering {{.Name}}; exit the shell to return to Cago."
+
+["tui.errorTitle"]
+description = "Title of the dialog that shows an error."
+other = "Error"
+
+["tui.keyCancel"]
+description = "Help bar, after the key n or esc: cancels the dialog, form or creation. One short word."
+other = "cancel"
+
+["tui.keyCancelStart"]
+description = "Help bar, after the key esc: cancels the start of the selected virtual machine. Short."
+other = "cancel start"
+
+["tui.keyCreate"]
+description = "Help bar of the form that creates a virtual machine, after the key enter. One short word."
+other = "create"
+
+["tui.keyDelete"]
+description = "Help bar, after the key d or y: deletes the virtual machine. One short word."
+other = "delete"
+
+["tui.keyDismiss"]
+description = "Help bar of the error dialog, after the key enter: closes the dialog. One short word."
+other = "dismiss"
+
+["tui.keyEdit"]
+description = "Help bar, after the key e: edits the selected virtual machine. One short word."
+other = "edit"
+
+["tui.keyMove"]
+description = "Help bar, after the key ↑/↓: moves the selection. One short word."
+other = "move"
+
+["tui.keyNew"]
+description = "Help bar, after the key n: creates a new virtual machine. One short word."
+other = "new"
+
+["tui.keyNext"]
+description = "Help bar of a form, after the key tab: moves to the next field. One short word."
+other = "next"
+
+["tui.keyPrevious"]
+description = "Help bar of a form, after the key shift+tab: moves to the previous field. One short word."
+other = "previous"
+
+["tui.keyQuit"]
+description = "Help bar, after the key q: quits Cago. One short word."
+other = "quit"
+
+["tui.keySave"]
+description = "Help bar of the form that edits a virtual machine, after the key enter. One short word."
+other = "save"
+
+["tui.keyShell"]
+description = "Help bar, after the key enter: opens the shell of the selected virtual machine. One short word."
+other = "shell"
+
+["tui.keyStartStop"]
+description = "Help bar, after the key s: starts or stops the selected virtual machine. Short."
+other = "start/stop"
+
+["tui.labelCPUs"]
+description = "Label of the field for the number of CPUs of a virtual machine, left of the input. Short."
+other = "CPUs"
+
+["tui.labelDisk"]
+description = "Label of the field for the disk size of a virtual machine, left of the input. Short."
+other = "Disk"
+
+["tui.labelMemory"]
+description = "Label of the field for the memory size of a virtual machine, left of the input. Short."
+other = "Memory"
+
+["tui.labelName"]
+description = "Label of the field for the name of a virtual machine, left of the input. Short."
+other = "Name"
+
+["tui.left"]
+description = "Status line, after the shell of a virtual machine has ended; Code is the exit code of the shell."
+other = "Left {{.Name}} (exit code {{.Code}})"
+
+["tui.listFailed"]
+description = "Line below the table when the list of virtual machines cannot be read; Reason is the error."
+other = "Cannot read the virtual machines: {{.Reason}}"
+
+["tui.listWarning"]
+description = "Line below the table; Problems are the problems found while listing the virtual machines."
+other = "Warning: {{.Problems}}"
+
+["tui.loading"]
+description = "Shown instead of the table until the list of virtual machines has arrived."
+other = "Loading…"
+
+["tui.namePlaceholder"]
+description = "Shown in the empty name field: the characters a name may contain."
+other = "lowercase letters, digits and -"
+
+["tui.newTitle"]
+description = "Title of the form that creates a virtual machine."
+other = "New virtual machine"
+
+["tui.noVMs"]
+description = "Shown instead of the table when there is no virtual machine; n is the key that creates one."
+other = "No virtual machines yet. Press n to create one."
+
+["tui.preparing"]
+description = "Creation screen, before the creation of a virtual machine has reported its first step."
+other = "Preparing…"
+
+["tui.problemSeparator"]
+description = "Separates the problems in the warning line below the table, such as \"; \"."
+other = "; "
+
+["tui.quitWaits"]
+description = "Status line, when the user asks to quit again while Cago waits for operations to end."
+other = "Cago quits once the running operations have ended"
+
+["tui.quittingRefused"]
+description = "Status line, when a key asks for an operation while Cago waits to quit."
+other = "Cago is quitting; no new operations are started"
+
+["tui.readConsole"]
+description = "Error when the console cannot be read; the reason follows."
+other = "read the console"
+
+["tui.reasonBusy"]
+description = "Why an operation on a virtual machine failed; follows \"Could not start dev: \" and similar."
+other = "another operation is using it; try again later"
+
+["tui.reasonCancelled"]
+description = "Why an operation on a virtual machine failed: the user cancelled it."
+other = "cancelled"
+
+["tui.reasonExists"]
+description = "Why an operation on a virtual machine failed; follows \"Could not create dev: \" and similar."
+other = "a virtual machine with this name exists already"
+
+["tui.reasonNotFound"]
+description = "Why an operation on a virtual machine failed; follows \"Could not start dev: \" and similar."
+other = "it does not exist any more"
+
+["tui.reasonNotRunning"]
+description = "Why an operation on a virtual machine failed; follows \"Could not enter dev: \" and similar."
+other = "it is not running"
+
+["tui.saveFailed"]
+description = "Status line and error dialog. Name is a virtual machine whose hardware could not be saved, Reason why."
+other = "Could not save {{.Name}}: {{.Reason}}"
+
+["tui.saved"]
+description = "Status line, after the hardware of a virtual machine has been saved."
+other = "Saved {{.Name}}"
+
+["tui.savedRunning"]
+description = "Status line, after the hardware of a running virtual machine has been saved."
+other = "Saved {{.Name}}; the changes take effect on its next start"
+
+["tui.stageProgress"]
+description = "Written to the console while a virtual machine boots before its shell starts; Stage describes the boot stage, such as \"Creating the disk\"."
+other = "{{.Stage}}…"
+
+["tui.stageShortCreatingDisk"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the disk is created. A few words."
+other = "creating disk"
+
+["tui.stageShortDownloadingImage"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the base image is downloaded. A few words."
+other = "downloading image"
+
+["tui.stageShortProvisioning"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is set up on its first boot. A few words."
+other = "first-boot setup"
+
+["tui.stageShortStartingVM"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is started. A few words."
+other = "starting VM"
+
+["tui.stageShortWaitingForSSH"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": waiting until the virtual machine accepts SSH. A few words."
+other = "waiting for SSH"
+
+["tui.startAbandoned"]
+description = "Status line, after the user cancelled waiting for a virtual machine to start."
+other = "Stopped waiting for {{.Name}} to start; it may still be starting"
+
+["tui.startFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why the start failed."
+other = "Could not start {{.Name}}: {{.Reason}}"
+
+["tui.started"]
+description = "Status line, after a virtual machine has been started."
+other = "Started {{.Name}}"
+
+["tui.stateDeleting"]
+description = "State column of the table while a virtual machine is being deleted; short."
+other = "deleting"
+
+["tui.stateSaving"]
+description = "State column of the table while the hardware of a virtual machine is being saved; short."
+other = "saving"
+
+["tui.stateStarting"]
+description = "State column of the table while a virtual machine is being started; short."
+other = "starting"
+
+["tui.stateStartingStage"]
+description = "State column of the table while a virtual machine is being started; Stage is the boot stage in a few words, such as \"waiting for SSH\"."
+other = "starting ({{.Stage}})"
+
+["tui.stateStopping"]
+description = "State column of the table while a virtual machine is being stopped; short."
+other = "stopping"
+
+["tui.stopFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why the stop failed."
+other = "Could not stop {{.Name}}: {{.Reason}}"
+
+["tui.stopped"]
+description = "Status line, after a virtual machine has been stopped."
+other = "Stopped {{.Name}}"
+
+["tui.stoppingAlready"]
+description = "Status line, when the user asks to stop a virtual machine that is stopping."
+other = "{{.Name}} is stopping already"
+
+["tui.title"]
+description = "Title of the list screen."
+other = "Cago — virtual machines"
+
+["tui.waitingToQuit"]
+description = "Line shown while Cago waits for Count operations to end before it quits; ctrl+c is a key."
+one = "Waiting for {{.Count}} operation to finish; press ctrl+c again to quit now"
+other = "Waiting for {{.Count}} operations to finish; press ctrl+c again to quit now"
+
+["vm.cpusOutOfRange"]
+description = "Shown next to the CPUs field of a virtual machine. Min, Max and Got are numbers."
+other = "CPUs must be between {{.Min}} and {{.Max}}, got {{.Got}}"
+
+["vm.diskOutOfRange"]
+description = "Shown next to the disk field of a virtual machine. Min, Max and Got are sizes such as 10GiB."
+other = "disk must be between {{.Min}} and {{.Max}}, got {{.Got}}"
+
+["vm.diskShrinkFromTo"]
+description = "Shown next to the disk field when a smaller disk size was entered. From and To are sizes such as 64GiB."
+other = "disk size cannot be reduced: from {{.From}} to {{.To}}"
+
+["vm.dotComponent"]
+description = "Path is a Windows path in double quotes, with each backslash doubled; Component is \".\" or \"..\" in double quotes."
+other = "host path {{.Path}} contains a {{.Component}} component"
+
+["vm.memoryOutOfRange"]
+description = "Shown next to the memory field of a virtual machine. Min, Max and Got are sizes such as 512MiB."
+other = "memory must be between {{.Min}} and {{.Max}}, got {{.Got}}"
+
+["vm.nameChars"]
+description = "Name is the rejected name in double quotes. The letters are the ASCII letters a to z."
+other = "invalid virtual machine name {{.Name}}: only lowercase letters, digits and '-' are allowed"
+
+["vm.nameFirstChar"]
+description = "Name is the rejected name in double quotes."
+other = "invalid virtual machine name {{.Name}}: must start with a lowercase letter"
+
+["vm.nameReserved"]
+description = "Name is the rejected name in double quotes, such as \"con\" or \"lpt1\"."
+other = "invalid virtual machine name {{.Name}}: reserved device name on Windows"
+
+["vm.nameTooLong"]
+description = "Name is the rejected name in double quotes; Max is a number."
+other = "invalid virtual machine name {{.Name}}: longer than {{.Max}} characters"
+
+["vm.networkPath"]
+description = "Path is a Windows path in double quotes, with each backslash doubled."
+other = "unsupported host path: {{.Path}} is a network or device path"
+
+["vm.relativePath"]
+description = "Path is a Windows path in double quotes, with each backslash doubled."
+other = "host path {{.Path}} is not an absolute path starting with a drive letter"
+
+["vm.sizeSyntax"]
+description = "Size is the rejected text in double quotes, such as \"4GB\". B, KiB, MiB, GiB and TiB are unit symbols that must be typed as shown."
+other = "invalid size {{.Size}}: want an integer followed by B, KiB, MiB, GiB or TiB"
+
+["vm.sizeTooLarge"]
+description = "Size is the rejected text in double quotes, such as \"99999TiB\"."
+other = "invalid size {{.Size}}: too large"
 
 ["vm.stageCreatingDisk"]
 description = "Boot stage of a virtual machine."

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -153,6 +154,28 @@ func TestSizeStringParseRoundTrip(t *testing.T) {
 		got, err := vm.ParseSize(s.String())
 		if err != nil || got != s {
 			t.Errorf("ParseSize(%q) = (%d, %v), want (%d, nil)", s.String(), uint64(got), err, uint64(s))
+		}
+	}
+}
+
+func TestParseSizeErrorTexts(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ in, want string }{
+		{"20", `invalid size "20": want an integer followed by B, KiB, MiB, GiB or TiB`},
+		{"4GB", `invalid size "4GB": want an integer followed by B, KiB, MiB, GiB or TiB`},
+		{"16777216TiB", `invalid size "16777216TiB": too large`},
+	}
+	for _, tt := range tests {
+		_, err := vm.ParseSize(tt.in)
+		if err == nil {
+			t.Errorf("ParseSize(%q) error = nil, want %q", tt.in, tt.want)
+			continue
+		}
+		if got := err.Error(); got != tt.want {
+			t.Errorf("ParseSize(%q) error = %q, want %q", tt.in, got, tt.want)
+		}
+		if got := l10n.New().Error(err); got != tt.want {
+			t.Errorf("Localizer.Error(ParseSize(%q)) = %q, want %q", tt.in, got, tt.want)
 		}
 	}
 }

@@ -3,11 +3,13 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
 
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
@@ -34,6 +36,12 @@ func agentArgv(home string, name vm.Name) []string {
 	return []string{"cago", agentCommand, homeFlag, home, name.String()}
 }
 
+var msgStartAgent = &i18n.Message{
+	ID:          "main.startAgent",
+	Description: "Error: the background process that runs the virtual machine Name could not be started. The reason follows after a colon.",
+	Other:       "start the agent of {{.Name}}",
+}
+
 // launchAgent returns the app.Config.LaunchAgent that starts exe, this
 // program, as the detached agent of a virtual machine. The agent runs in
 // home, so that it does not keep the caller's current directory in use.
@@ -58,7 +66,7 @@ func launchAgent(exe, home string, st *store.Store) func(ctx context.Context, na
 			Files: []*os.File{null, out, out},
 		})
 		if err != nil {
-			return fmt.Errorf("start the agent of %s: %w", name, err)
+			return l10n.Wrap(err, msgStartAgent, l10n.Data{"Name": name.String()})
 		}
 		return p.Release()
 	}

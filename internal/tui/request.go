@@ -8,8 +8,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	uv "github.com/charmbracelet/ultraviolet"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -176,39 +178,44 @@ func (*shell) SetStderr(io.Writer) {}
 // for the shell to end.
 func (s *shell) Run() error {
 	o := s.e.opts
-	fmt.Fprintf(o.Out, "Entering %s; exit the shell to return to Cago.\r\n", s.name)
+	loc := o.Localizer
+	fmt.Fprintf(o.Out, "%s\r\n", loc.Text(msgEntering, l10n.Data{"Name": s.name.String()}))
 	// A reader whose pending read can be cancelled, so that no read is left
 	// behind after the session that would swallow the first key press back
 	// in the TUI. The session cancels it when it ends.
 	in, err := uv.NewCancelReader(o.In)
 	if err != nil {
-		return fmt.Errorf("read the console: %w", err)
+		return l10n.Wrap(err, msgReadConsole, nil)
 	}
 	s.result, err = o.Service.Enter(s.e.ctx, s.name, app.SessionOptions{
 		Stdin:    in,
 		Stdout:   o.Out,
 		Stderr:   o.Out,
 		Terminal: o.NewTerminal(),
-		Progress: func(p vm.Progress) { fmt.Fprintf(o.Out, "%s…\r\n", stageText(p.Stage)) },
+		Progress: func(p vm.Progress) {
+			fmt.Fprintf(o.Out, "%s\r\n", loc.Text(msgStageProgress, l10n.Data{"Stage": p.Stage.Text(loc)}))
+		},
 	})
 	// Closing only releases the reader; the session has ended either way.
 	_ = in.Close()
 	return err
 }
 
-// stageText describes a boot stage for the user.
-func stageText(st vm.Stage) string {
-	switch st {
-	case vm.StageDownloadingImage:
-		return "Downloading the base image"
-	case vm.StageCreatingDisk:
-		return "Creating the disk"
-	case vm.StageStartingVM:
-		return "Starting the virtual machine"
-	case vm.StageWaitingForSSH:
-		return "Waiting for the virtual machine to boot"
-	case vm.StageProvisioning:
-		return "Setting up the virtual machine (first boot)"
+// The texts written to the console while the TUI hands it to a shell.
+var (
+	msgEntering = &i18n.Message{
+		ID:          "tui.entering",
+		Description: "Written to the console before the shell of the virtual machine Name starts; Cago is the program.",
+		Other:       "Entering {{.Name}}; exit the shell to return to Cago.",
 	}
-	return st.String()
-}
+	msgStageProgress = &i18n.Message{
+		ID:          "tui.stageProgress",
+		Description: "Written to the console while a virtual machine boots before its shell starts; Stage describes the boot stage, such as \"Creating the disk\".",
+		Other:       "{{.Stage}}…",
+	}
+	msgReadConsole = &i18n.Message{
+		ID:          "tui.readConsole",
+		Description: "Error when the console cannot be read; the reason follows.",
+		Other:       "read the console",
+	}
+)

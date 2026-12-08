@@ -47,6 +47,9 @@ func run(args []string) int {
 	ctx, stop := interruptible(context.Background(), os.Interrupt)
 	defer stop()
 
+	// Created first, so that even the failures below are shown in the
+	// user's language.
+	loc := l10n.New(languagePreferences(os.LookupEnv, platform.UILanguages)...)
 	home, err := dataDir(os.LookupEnv, os.UserHomeDir)
 	if err == nil {
 		home, err = openDataDir(home, platform.RestrictToCurrentUser)
@@ -56,13 +59,12 @@ func run(args []string) int {
 		st, err = store.Open(home)
 	}
 	if err != nil {
-		return fail(os.Stderr, err)
+		return fail(os.Stderr, loc, err)
 	}
 	svc, err := newService(home, st)
 	if err != nil {
-		return fail(os.Stderr, err)
+		return fail(os.Stderr, loc, err)
 	}
-	loc := l10n.New(languagePreferences(os.LookupEnv, platform.UILanguages)...)
 	newTerminal := func() *app.Terminal {
 		return withVT(app.Console(os.Stdin, os.Stdout, "xterm-256color"), func() (func() error, error) {
 			return platform.EnableVirtualTerminalOutput(os.Stdout)
@@ -149,8 +151,9 @@ func cancelOnSignal(parent context.Context, signals <-chan os.Signal) (ctx conte
 }
 
 // fail reports err, which happened before the command line could be
-// carried out, and returns the exit code of a failure of Cago itself.
-func fail(w io.Writer, err error) int {
-	fmt.Fprintf(w, "cago: %v\n", err)
+// carried out, in the language of loc and returns the exit code of a
+// failure of Cago itself.
+func fail(w io.Writer, loc *l10n.Localizer, err error) int {
+	fmt.Fprintf(w, "cago: %s\n", loc.Error(err))
 	return vm.ExitCagoError
 }

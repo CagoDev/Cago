@@ -1,0 +1,7 @@
+Cago — 虚拟机
+
+  名称  状态    CPU  内存  磁盘   上次错误
+> dev   运行中  2    4GiB  20GiB
+  work  已停止  4    8GiB  64GiB  boot timed out
+
+↑/↓ 移动 • n 新建 • e 编辑 • d 删除 • s 启动/停止 • enter Shell • q 退出

@@ -2,16 +2,47 @@ package vm
 
 import (
 	"errors"
-	"fmt"
+	"strconv"
+
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
+	"github.com/CagoDev/cago/internal/l10n"
 )
 
-// ErrInvalidSpec is returned (wrapped) when a Spec is outside the supported
-// limits.
-var ErrInvalidSpec = errors.New("invalid virtual machine specification")
+// ErrInvalidSpec is matched (errors.Is) by the errors that report a Spec
+// outside the supported limits. Their messages name only the problem, such
+// as "CPUs must be between 1 and 128, got 0", not this error's text.
+var ErrInvalidSpec = l10n.NewError(msgInvalidSpec, nil)
 
-// ErrDiskShrink is returned (wrapped) by Spec.ValidateUpdate when the new disk
-// size is smaller than the current one. Disks can only grow.
-var ErrDiskShrink = errors.New("disk size cannot be reduced")
+// ErrDiskShrink is matched (errors.Is) by the error of Spec.ValidateUpdate
+// when the new disk size is smaller than the current one. Disks can only
+// grow.
+var ErrDiskShrink = l10n.NewError(msgDiskShrink, nil)
+
+var (
+	msgInvalidSpec = &i18n.Message{ID: "vm.invalidSpec", Other: "invalid virtual machine specification"}
+	msgDiskShrink  = &i18n.Message{ID: "vm.diskShrink", Other: "disk size cannot be reduced"}
+	msgCPUsRange   = &i18n.Message{
+		ID:          "vm.cpusOutOfRange",
+		Description: "Shown next to the CPUs field of a virtual machine. Min, Max and Got are numbers.",
+		Other:       "CPUs must be between {{.Min}} and {{.Max}}, got {{.Got}}",
+	}
+	msgMemoryRange = &i18n.Message{
+		ID:          "vm.memoryOutOfRange",
+		Description: "Shown next to the memory field of a virtual machine. Min, Max and Got are sizes such as 512MiB.",
+		Other:       "memory must be between {{.Min}} and {{.Max}}, got {{.Got}}",
+	}
+	msgDiskRange = &i18n.Message{
+		ID:          "vm.diskOutOfRange",
+		Description: "Shown next to the disk field of a virtual machine. Min, Max and Got are sizes such as 10GiB.",
+		Other:       "disk must be between {{.Min}} and {{.Max}}, got {{.Got}}",
+	}
+	msgDiskShrinkFromTo = &i18n.Message{
+		ID:          "vm.diskShrinkFromTo",
+		Description: "Shown next to the disk field when a smaller disk size was entered. From and To are sizes such as 64GiB.",
+		Other:       "disk size cannot be reduced: from {{.From}} to {{.To}}",
+	}
+)
 
 // Limits enforced by Spec.Validate. The upper bounds are sanity limits that
 // catch typing mistakes rather than hard limits of the virtualization backend.
@@ -42,20 +73,27 @@ func DefaultSpec() Spec {
 
 // Validate reports whether s is within the supported limits
 // (MinCPUs..MaxCPUs, MinMemory..MaxMemory, MinDisk..MaxDisk, all inclusive).
-// The returned error wraps ErrInvalidSpec once for every field that is out of
-// range.
+// The returned error joins one error for every field that is out of range,
+// each matching ErrInvalidSpec and naming only its problem.
 func (s Spec) Validate() error {
 	var errs []error
 	if s.CPUs < MinCPUs || s.CPUs > MaxCPUs {
-		errs = append(errs, fmt.Errorf("%w: CPUs must be between %d and %d, got %d", ErrInvalidSpec, MinCPUs, MaxCPUs, s.CPUs))
+		errs = append(errs, l10n.Mark(ErrInvalidSpec, msgCPUsRange, l10n.Data{
+			"Min": strconv.Itoa(MinCPUs), "Max": strconv.Itoa(MaxCPUs), "Got": strconv.Itoa(s.CPUs),
+		}))
 	}
 	if s.Memory < MinMemory || s.Memory > MaxMemory {
-		errs = append(errs, fmt.Errorf("%w: memory must be between %v and %v, got %v", ErrInvalidSpec, MinMemory, MaxMemory, s.Memory))
+		errs = append(errs, l10n.Mark(ErrInvalidSpec, msgMemoryRange, sizeRange(MinMemory, MaxMemory, s.Memory)))
 	}
 	if s.Disk < MinDisk || s.Disk > MaxDisk {
-		errs = append(errs, fmt.Errorf("%w: disk must be between %v and %v, got %v", ErrInvalidSpec, MinDisk, MaxDisk, s.Disk))
+		errs = append(errs, l10n.Mark(ErrInvalidSpec, msgDiskRange, sizeRange(MinDisk, MaxDisk, s.Disk)))
 	}
 	return errors.Join(errs...)
+}
+
+// sizeRange returns the template fields of a size outside min..max.
+func sizeRange(min, max, got Size) l10n.Data {
+	return l10n.Data{"Min": min.String(), "Max": max.String(), "Got": got.String()}
 }
 
 // ValidateUpdate reports whether s may be changed to next: next must be valid
@@ -66,7 +104,7 @@ func (s Spec) ValidateUpdate(next Spec) error {
 		return err
 	}
 	if next.Disk < s.Disk {
-		return fmt.Errorf("%w: from %v to %v", ErrDiskShrink, s.Disk, next.Disk)
+		return l10n.Mark(ErrDiskShrink, msgDiskShrinkFromTo, l10n.Data{"From": s.Disk.String(), "To": next.Disk.String()})
 	}
 	return nil
 }

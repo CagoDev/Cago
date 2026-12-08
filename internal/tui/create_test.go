@@ -9,6 +9,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -65,7 +66,7 @@ func TestCreateProgressText(t *testing.T) {
 		{app.CreateProgress{Stage: vm.StageCreatingDisk}, "Creating the disk"},
 	}
 	for _, tt := range tests {
-		if got := progressText(tt.p); got != tt.want {
+		if got := progressText(l10n.New(), tt.p); got != tt.want {
 			t.Errorf("progressText(%+v) = %q, want %q", tt.p, got, tt.want)
 		}
 	}

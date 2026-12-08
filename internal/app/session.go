@@ -3,11 +3,11 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -69,7 +69,7 @@ type SessionResult struct {
 // itself fails.
 func (s *Service) Enter(ctx context.Context, name vm.Name, opts SessionOptions) (SessionResult, error) {
 	if opts.Terminal == nil {
-		return SessionResult{}, errors.New("enter: an interactive shell needs a terminal")
+		return SessionResult{}, l10n.NewError(msgEnterNeedsTerminal, nil)
 	}
 	if err := s.Start(ctx, name, opts.Progress); err != nil {
 		return SessionResult{}, err
@@ -90,7 +90,7 @@ func (s *Service) Enter(ctx context.Context, name vm.Name, opts SessionOptions) 
 	defer client.Close()
 	status, err := client.Shell(ctx, guestOptions(opts, dir))
 	if err != nil {
-		return SessionResult{}, fmt.Errorf("shell in %s: %w", name, err)
+		return SessionResult{}, failed(msgShellFailed, name, err)
 	}
 	res.ExitCode = status.Code
 	return res, nil
@@ -102,7 +102,7 @@ func (s *Service) Enter(ctx context.Context, name vm.Name, opts SessionOptions) 
 // Cago itself fails; the command's own failure is its exit code.
 func (s *Service) Exec(ctx context.Context, name vm.Name, argv []string, opts SessionOptions) (SessionResult, error) {
 	if len(argv) == 0 {
-		return SessionResult{}, fmt.Errorf("run a command in %s: no command given", name)
+		return SessionResult{}, l10n.NewError(msgNoCommand, l10n.Data{"Name": name.String()})
 	}
 	if err := s.Start(ctx, name, opts.Progress); err != nil {
 		return SessionResult{}, err
@@ -118,7 +118,7 @@ func (s *Service) Exec(ctx context.Context, name vm.Name, argv []string, opts Se
 	defer client.Close()
 	status, err := client.Exec(ctx, vm.ShellQuote(argv), guestOptions(opts, dir))
 	if err != nil {
-		return SessionResult{}, fmt.Errorf("run the command in %s: %w", name, err)
+		return SessionResult{}, failed(msgRunCommandFailed, name, err)
 	}
 	return SessionResult{ExitCode: status.Code}, nil
 }
@@ -133,7 +133,7 @@ func (s *Service) mount(ctx context.Context, name vm.Name, hostDir string) (stri
 	}
 	dir, err := s.client(name).EnsureMount(ctx, hostDir)
 	if err != nil {
-		return "", fmt.Errorf("mount %s in %s: %w", hostDir, name, err)
+		return "", l10n.Wrap(err, msgMountFailed, l10n.Data{"Dir": hostDir, "Name": name.String()})
 	}
 	return dir, nil
 }
@@ -143,19 +143,19 @@ func (s *Service) mount(ctx context.Context, name vm.Name, hostDir string) (stri
 func (s *Service) connect(ctx context.Context, name vm.Name) (*guestssh.Client, error) {
 	private, err := os.ReadFile(s.userKeyPath())
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: user SSH key: %w", name, err)
+		return nil, failed(msgConnectFailed, name, l10n.Wrap(err, msgUserKey, nil))
 	}
 	known, err := os.ReadFile(s.cfg.Store.VMPaths(name).KnownHosts)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: recorded host key: %w", name, err)
+		return nil, failed(msgConnectFailed, name, l10n.Wrap(err, msgRecordedHostKey, nil))
 	}
 	conn, err := s.client(name).DialSSH(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", name, err)
+		return nil, failed(msgConnectFailed, name, err)
 	}
 	client, err := guestssh.Connect(ctx, conn, guestssh.Config{PrivateKey: private, KnownHostKey: known})
 	if err != nil {
-		return nil, fmt.Errorf("connect to %s: %w", name, err)
+		return nil, failed(msgConnectFailed, name, err)
 	}
 	return client, nil
 }

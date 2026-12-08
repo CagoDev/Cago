@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -63,6 +64,7 @@ func testEnv(s stdio, args []string, terminals ...*os.File) Env {
 		},
 		NewTerminal: func() *app.Terminal { return &app.Terminal{Type: "xterm-256color"} },
 		RunTUI:      func(context.Context) error { return nil },
+		Localizer:   l10n.New(),
 	}
 }
 
@@ -277,10 +279,11 @@ func TestRunReportsBootProgressOnStderr(t *testing.T) {
 	}
 	rec.opts.Progress(vm.Progress{Stage: vm.StageStartingVM})
 	rec.opts.Progress(vm.Progress{Stage: vm.StageWaitingForSSH})
-	errOut := read(t, s.err)
-	if !strings.Contains(errOut, "starting-vm") || !strings.Contains(errOut, "waiting-for-ssh") ||
-		strings.Index(errOut, "starting-vm") > strings.Index(errOut, "waiting-for-ssh") {
-		t.Errorf("stderr = %q, want the stages in order", errOut)
+	// The stages are shown as the user reads them, not by their wire names.
+	want := "cago: starting work: Starting the virtual machine\n" +
+		"cago: starting work: Waiting for the virtual machine to boot\n"
+	if errOut := read(t, s.err); errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 	if out := read(t, s.out); out != "" {
 		t.Errorf("stdout = %q, want nothing", out)

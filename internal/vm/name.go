@@ -1,13 +1,47 @@
 package vm
 
 import (
-	"errors"
-	"fmt"
+	"strconv"
+
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
+	"github.com/CagoDev/cago/internal/l10n"
 )
 
-// ErrInvalidName is returned (wrapped) by ParseName for any name that does not
-// satisfy the naming rules.
-var ErrInvalidName = errors.New("invalid virtual machine name")
+// ErrInvalidName is matched (errors.Is) by the errors of ParseName for any
+// name that does not satisfy the naming rules.
+var ErrInvalidName = l10n.NewError(msgInvalidName, nil)
+
+var (
+	msgInvalidName = &i18n.Message{ID: "vm.invalidName", Other: "invalid virtual machine name"}
+	msgNameEmpty   = &i18n.Message{ID: "vm.nameEmpty", Other: "invalid virtual machine name: name is empty"}
+	msgNameTooLong = &i18n.Message{
+		ID:          "vm.nameTooLong",
+		Description: "Name is the rejected name in double quotes; Max is a number.",
+		Other:       "invalid virtual machine name {{.Name}}: longer than {{.Max}} characters",
+	}
+	msgNameFirstChar = &i18n.Message{
+		ID:          "vm.nameFirstChar",
+		Description: "Name is the rejected name in double quotes.",
+		Other:       "invalid virtual machine name {{.Name}}: must start with a lowercase letter",
+	}
+	msgNameChars = &i18n.Message{
+		ID:          "vm.nameChars",
+		Description: "Name is the rejected name in double quotes. The letters are the ASCII letters a to z.",
+		Other:       "invalid virtual machine name {{.Name}}: only lowercase letters, digits and '-' are allowed",
+	}
+	msgNameReserved = &i18n.Message{
+		ID:          "vm.nameReserved",
+		Description: "Name is the rejected name in double quotes, such as \"con\" or \"lpt1\".",
+		Other:       "invalid virtual machine name {{.Name}}: reserved device name on Windows",
+	}
+)
+
+// invalidName returns an error matching ErrInvalidName with the message m
+// about the name s.
+func invalidName(m *i18n.Message, s string) error {
+	return l10n.Mark(ErrInvalidName, m, l10n.Data{"Name": strconv.Quote(s), "Max": strconv.Itoa(maxNameLen)})
+}
 
 // maxNameLen is the maximum length of a virtual machine name in bytes.
 const maxNameLen = 32
@@ -27,25 +61,25 @@ type Name struct {
 // Because the name is used as a directory name, the Windows reserved device
 // names con, prn, aux, nul, com1-com9 and lpt1-lpt9 are rejected as well.
 //
-// Errors wrap ErrInvalidName.
+// Errors match ErrInvalidName.
 func ParseName(s string) (Name, error) {
 	if s == "" {
-		return Name{}, fmt.Errorf("%w: name is empty", ErrInvalidName)
+		return Name{}, invalidName(msgNameEmpty, s)
 	}
 	if len(s) > maxNameLen {
-		return Name{}, fmt.Errorf("%w %q: longer than %d characters", ErrInvalidName, s, maxNameLen)
+		return Name{}, invalidName(msgNameTooLong, s)
 	}
 	if c := s[0]; c < 'a' || c > 'z' {
-		return Name{}, fmt.Errorf("%w %q: must start with a lowercase letter", ErrInvalidName, s)
+		return Name{}, invalidName(msgNameFirstChar, s)
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
-			return Name{}, fmt.Errorf("%w %q: only lowercase letters, digits and '-' are allowed", ErrInvalidName, s)
+			return Name{}, invalidName(msgNameChars, s)
 		}
 	}
 	if isReservedDeviceName(s) {
-		return Name{}, fmt.Errorf("%w %q: reserved device name on Windows", ErrInvalidName, s)
+		return Name{}, invalidName(msgNameReserved, s)
 	}
 	return Name{s: s}, nil
 }
@@ -77,7 +111,7 @@ func (n Name) IsZero() bool {
 // zero Name.
 func (n Name) MarshalText() ([]byte, error) {
 	if n.IsZero() {
-		return nil, fmt.Errorf("%w: name is empty", ErrInvalidName)
+		return nil, invalidName(msgNameEmpty, "")
 	}
 	return []byte(n.s), nil
 }

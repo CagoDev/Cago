@@ -67,7 +67,7 @@ func Run(ctx context.Context, opts Options) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	e := &env{ctx: ctx, opts: opts}
-	p := tea.NewProgram(newModel(e.perform),
+	p := tea.NewProgram(newModel(opts.Localizer, e.perform),
 		tea.WithContext(ctx), tea.WithInput(opts.In), tea.WithOutput(opts.Out))
 	_, err := p.Run()
 	cancel()

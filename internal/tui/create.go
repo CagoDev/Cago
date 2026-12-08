@@ -6,8 +6,10 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -40,19 +42,50 @@ type createDoneMsg struct {
 	err  error
 }
 
-// progressText describes p for the creation screen.
-func progressText(p app.CreateProgress) string {
+var (
+	msgPreparing = &i18n.Message{
+		ID:          "tui.preparing",
+		Description: "Creation screen, before the creation of a virtual machine has reported its first step.",
+		Other:       "Preparing…",
+	}
+	msgCancelling = &i18n.Message{
+		ID:          "tui.cancelling",
+		Description: "Creation screen, after the user has cancelled the creation of a virtual machine.",
+		Other:       "Cancelling…",
+	}
+	msgCreating = &i18n.Message{
+		ID:          "tui.creating",
+		Description: "Title of the creation screen; Name is the virtual machine being created.",
+		Other:       "Creating {{.Name}}",
+	}
+	msgDownloading = &i18n.Message{
+		ID:          "tui.downloading",
+		Description: "Creation screen, while the base image is downloaded and its size is not known; Done is the amount downloaded, such as 1.5 MiB.",
+		Other:       "Downloading the base image: {{.Done}}",
+	}
+	msgDownloadingOf = &i18n.Message{
+		ID:          "tui.downloadingOf",
+		Description: "Creation screen, while the base image is downloaded; Done and Total are amounts such as 1.5 MiB, Percent the percentage downloaded.",
+		Other:       "Downloading the base image: {{.Done}} of {{.Total}} ({{.Percent}}%)",
+	}
+)
+
+// progressText describes p for the creation screen, in the language of loc.
+func progressText(loc *l10n.Localizer, p app.CreateProgress) string {
 	switch p.Stage {
 	case vm.StageDownloadingImage:
-		text := stageText(p.Stage) + ": " + humanBytes(p.Done)
 		if p.Total > 0 {
-			text += fmt.Sprintf(" of %s (%d%%)", humanBytes(p.Total), p.Done*100/p.Total)
+			return loc.Text(msgDownloadingOf, l10n.Data{
+				"Done":    humanBytes(p.Done),
+				"Total":   humanBytes(p.Total),
+				"Percent": int(p.Done * 100 / p.Total),
+			})
 		}
-		return text
+		return loc.Text(msgDownloading, l10n.Data{"Done": humanBytes(p.Done)})
 	case 0:
-		return "Preparing…"
+		return loc.Text(msgPreparing, nil)
 	}
-	return stageText(p.Stage)
+	return p.Stage.Text(loc)
 }
 
 // humanBytes formats n bytes with one decimal in the largest binary unit
@@ -75,11 +108,11 @@ func humanBytes(n int64) string {
 // line ending in a newline.
 func (m model) creationView() string {
 	c := m.creation
-	text := progressText(c.progress)
+	text := progressText(m.loc, c.progress)
 	if c.cancelled {
-		text = "Cancelling…"
+		text = m.loc.Text(msgCancelling, nil)
 	}
-	return fmt.Sprintf("Creating %s\n\n%s %s\n", c.name, m.spinner.View(), text)
+	return fmt.Sprintf("%s\n\n%s %s\n", m.text(msgCreating, c.name), m.spinner.View(), text)
 }
 
 // createKey handles a key press on the creation screen.

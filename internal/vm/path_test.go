@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -142,5 +143,36 @@ func TestGuestPathRelativePathIsNotUnsupportedPath(t *testing.T) {
 	_, err := vm.GuestPath("Project")
 	if err == nil || errors.Is(err, vm.ErrUnsupportedPath) {
 		t.Errorf("GuestPath(relative) error = %v, want a non-nil error other than ErrUnsupportedPath", err)
+	}
+}
+
+func TestGuestPathErrorTexts(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		in, want    string
+		unsupported bool
+	}{
+		{`\\server\share`, `unsupported host path: "\\\\server\\share" is a network or device path`, true},
+		{"Project", `host path "Project" is not an absolute path starting with a drive letter`, false},
+		{`C:\a\..\b`, `host path "C:\\a\\..\\b" contains a ".." component`, false},
+	}
+	for _, tt := range tests {
+		_, err := vm.GuestPath(tt.in)
+		if err == nil {
+			t.Errorf("GuestPath(%q) error = nil, want %q", tt.in, tt.want)
+			continue
+		}
+		if got := errors.Is(err, vm.ErrUnsupportedPath); got != tt.unsupported {
+			t.Errorf("GuestPath(%q): errors.Is(ErrUnsupportedPath) = %v, want %v", tt.in, got, tt.unsupported)
+		}
+		if got := err.Error(); got != tt.want {
+			t.Errorf("GuestPath(%q) error = %q, want %q", tt.in, got, tt.want)
+		}
+		if got := l10n.New().Error(err); got != tt.want {
+			t.Errorf("Localizer.Error(GuestPath(%q)) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+	if got, want := l10n.New().Error(vm.ErrUnsupportedPath), "unsupported host path"; got != want {
+		t.Errorf("Localizer.Error(ErrUnsupportedPath) = %q, want %q", got, want)
 	}
 }

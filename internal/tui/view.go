@@ -7,8 +7,79 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
+)
+
+var (
+	msgTitle = &i18n.Message{
+		ID:          "tui.title",
+		Description: "Title of the list screen.",
+		Other:       "Cago — virtual machines",
+	}
+	msgLoading = &i18n.Message{
+		ID:          "tui.loading",
+		Description: "Shown instead of the table until the list of virtual machines has arrived.",
+		Other:       "Loading…",
+	}
+	msgNoVMs = &i18n.Message{
+		ID:          "tui.noVMs",
+		Description: "Shown instead of the table when there is no virtual machine; n is the key that creates one.",
+		Other:       "No virtual machines yet. Press n to create one.",
+	}
+	msgColumnName = &i18n.Message{
+		ID:          "tui.columnName",
+		Description: "Column header of the table of virtual machines: the name. Short, upper case where the language has it.",
+		Other:       "NAME",
+	}
+	msgColumnState = &i18n.Message{
+		ID:          "tui.columnState",
+		Description: "Column header of the table of virtual machines: the state, such as running. Short, upper case where the language has it.",
+		Other:       "STATE",
+	}
+	msgColumnCPUs = &i18n.Message{
+		ID:          "tui.columnCPUs",
+		Description: "Column header of the table of virtual machines: the number of CPUs. Short, upper case where the language has it.",
+		Other:       "CPUS",
+	}
+	msgColumnMemory = &i18n.Message{
+		ID:          "tui.columnMemory",
+		Description: "Column header of the table of virtual machines: the memory size. Short, upper case where the language has it.",
+		Other:       "MEMORY",
+	}
+	msgColumnDisk = &i18n.Message{
+		ID:          "tui.columnDisk",
+		Description: "Column header of the table of virtual machines: the disk size. Short, upper case where the language has it.",
+		Other:       "DISK",
+	}
+	msgColumnLastError = &i18n.Message{
+		ID:          "tui.columnLastError",
+		Description: "Column header of the table of virtual machines: the last error of the virtual machine. Short, upper case where the language has it.",
+		Other:       "LAST ERROR",
+	}
+	msgWaitingToQuit = &i18n.Message{
+		ID:          "tui.waitingToQuit",
+		Description: "Line shown while Cago waits for Count operations to end before it quits; ctrl+c is a key.",
+		One:         "Waiting for {{.Count}} operation to finish; press ctrl+c again to quit now",
+		Other:       "Waiting for {{.Count}} operations to finish; press ctrl+c again to quit now",
+	}
+	msgErrorTitle = &i18n.Message{
+		ID:          "tui.errorTitle",
+		Description: "Title of the dialog that shows an error.",
+		Other:       "Error",
+	}
+	msgConfirmDelete = &i18n.Message{
+		ID:          "tui.confirmDelete",
+		Description: "Question of the dialog that confirms the deletion of a stopped virtual machine.",
+		Other:       "Delete {{.Name}} and its disk?",
+	}
+	msgConfirmDeleteRunning = &i18n.Message{
+		ID:          "tui.confirmDeleteRunning",
+		Description: "Question of the dialog that confirms the deletion of a virtual machine that is not stopped.",
+		Other:       "Delete {{.Name}} and its disk? It is running and will be stopped first.",
+	}
 )
 
 // styles are the styles of the screens. They only add emphasis; the layout
@@ -35,7 +106,7 @@ func (m model) View() tea.View {
 	case m.formOpen:
 		b.WriteString(m.form.view())
 	default:
-		b.WriteString(m.styles.title.Render("Cago — virtual machines"))
+		b.WriteString(m.styles.title.Render(m.loc.Text(msgTitle, nil)))
 		b.WriteString("\n\n")
 		b.WriteString(m.listView())
 	}
@@ -45,11 +116,7 @@ func (m model) View() tea.View {
 		b.WriteString("\n")
 	}
 	if m.quitting {
-		ops := "operations"
-		if m.running() == 1 {
-			ops = "operation"
-		}
-		hint := fmt.Sprintf("Waiting for %d %s to finish; press ctrl+c again to quit now", m.running(), ops)
+		hint := m.loc.Plural(msgWaitingToQuit, m.running(), nil)
 		b.WriteString(m.styles.title.Render(truncate(hint, m.width)))
 		b.WriteString("\n")
 	}
@@ -68,7 +135,7 @@ func (m model) View() tea.View {
 			width = 80
 		}
 		b.WriteString("\n")
-		b.WriteString(m.styles.statusErr.Render("Error"))
+		b.WriteString(m.styles.statusErr.Render(m.loc.Text(msgErrorTitle, nil)))
 		b.WriteString("\n")
 		b.WriteString(lipgloss.Wrap(m.errors[0], width, " "))
 		b.WriteString("\n\n")
@@ -76,17 +143,17 @@ func (m model) View() tea.View {
 	case m.creation != nil:
 		b.WriteString(m.help.ShortHelpView([]key.Binding{m.keys.Cancel}))
 	case m.formOpen:
-		submit := "save"
+		submit := msgKeySave
 		if m.form.creating() {
-			submit = "create"
+			submit = msgKeyCreate
 		}
-		b.WriteString(m.help.ShortHelpView(m.keys.formHelp(submit)))
+		b.WriteString(m.help.ShortHelpView(m.keys.formHelp(m.loc.Text(submit, nil))))
 	case m.confirming:
-		question := fmt.Sprintf("Delete %s and its disk?", m.confirmTarget.Name)
+		question := msgConfirmDelete
 		if m.confirmTarget.State != vm.Stopped {
-			question += " It is running and will be stopped first."
+			question = msgConfirmDeleteRunning
 		}
-		b.WriteString(m.styles.title.Render(question))
+		b.WriteString(m.styles.title.Render(m.text(question, m.confirmTarget.Name)))
 		b.WriteString("\n")
 		b.WriteString(m.help.ShortHelpView(m.keys.confirmHelp()))
 	default:
@@ -103,19 +170,23 @@ func (m model) View() tea.View {
 func (m model) listView() string {
 	switch {
 	case !m.loaded:
-		return "Loading…\n"
+		return m.loc.Text(msgLoading, nil) + "\n"
 	case len(m.vms) == 0:
-		return "No virtual machines yet. Press n to create one.\n"
+		return m.loc.Text(msgNoVMs, nil) + "\n"
 	}
-	header := []string{"NAME", "STATE", "CPUS", "MEMORY", "DISK", "LAST ERROR"}
+	header := make([]string, 0, 6)
+	for _, h := range []*i18n.Message{msgColumnName, msgColumnState, msgColumnCPUs, msgColumnMemory, msgColumnDisk, msgColumnLastError} {
+		header = append(header, m.loc.Text(h, nil))
+	}
 	rows := [][]string{header}
 	for _, info := range m.vms {
-		state := info.State.String()
+		state := info.State.Text(m.loc)
 		if t, busy := m.busy[info.Name]; busy {
-			state = m.spinner.View() + " " + t.op.String()
+			text := m.loc.Text(t.op.texts().state, nil)
 			if t.stage != 0 {
-				state += " (" + t.stage.String() + ")"
+				text = m.loc.Text(msgStateStartingStage, l10n.Data{"Stage": stageShort(m.loc, t.stage)})
 			}
+			state = m.spinner.View() + " " + text
 		}
 		rows = append(rows, []string{
 			info.Name.String(),
@@ -179,6 +250,32 @@ func (m model) listView() string {
 		b.WriteString("\n")
 	}
 	return b.String()
+}
+
+// The boot stages in the state column, shorter than vm.Stage.Text, which
+// describes them in sentences.
+var (
+	msgStageShortDownloadingImage = &i18n.Message{ID: "tui.stageShortDownloadingImage", Description: "Boot stage in the state column of the table, inside \"starting (…)\": the base image is downloaded. A few words.", Other: "downloading image"}
+	msgStageShortCreatingDisk     = &i18n.Message{ID: "tui.stageShortCreatingDisk", Description: "Boot stage in the state column of the table, inside \"starting (…)\": the disk is created. A few words.", Other: "creating disk"}
+	msgStageShortStartingVM       = &i18n.Message{ID: "tui.stageShortStartingVM", Description: "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is started. A few words.", Other: "starting VM"}
+	msgStageShortWaitingForSSH    = &i18n.Message{ID: "tui.stageShortWaitingForSSH", Description: "Boot stage in the state column of the table, inside \"starting (…)\": waiting until the virtual machine accepts SSH. A few words.", Other: "waiting for SSH"}
+	msgStageShortProvisioning     = &i18n.Message{ID: "tui.stageShortProvisioning", Description: "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is set up on its first boot. A few words.", Other: "first-boot setup"}
+)
+
+// stageShort names st for the state column, in the language of loc. An
+// invalid stage is shown as String shows it.
+func stageShort(loc *l10n.Localizer, st vm.Stage) string {
+	m := map[vm.Stage]*i18n.Message{
+		vm.StageDownloadingImage: msgStageShortDownloadingImage,
+		vm.StageCreatingDisk:     msgStageShortCreatingDisk,
+		vm.StageStartingVM:       msgStageShortStartingVM,
+		vm.StageWaitingForSSH:    msgStageShortWaitingForSSH,
+		vm.StageProvisioning:     msgStageShortProvisioning,
+	}[st]
+	if m == nil {
+		return st.String()
+	}
+	return loc.Text(m, nil)
 }
 
 // truncate shortens s to at most width cells, marking the cut with an

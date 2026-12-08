@@ -7,10 +7,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/CagoDev/cago/internal/api"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
@@ -149,7 +151,7 @@ func (s *Service) Start(ctx context.Context, name vm.Name, progress func(vm.Prog
 			return s.follow(ctx, name, sub, progress)
 		}
 		if !time.Now().Before(deadline) {
-			return fmt.Errorf("start %s: another agent or operation still holds its lock after %v", name, exitTimeout)
+			return failed(msgStartFailed, name, after(msgLockStillHeld, exitTimeout, nil))
 		}
 		if err := sleep(ctx, pause); err != nil {
 			return err
@@ -164,19 +166,19 @@ func (s *Service) Start(ctx context.Context, name vm.Name, progress func(vm.Prog
 func (s *Service) tryLaunch(ctx context.Context, name vm.Name, progress func(vm.Progress)) (*api.Subscription, context.CancelFunc, error) {
 	path, err := s.startLockPath(name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("start %s: %w", name, err)
+		return nil, nil, failed(msgStartFailed, name, err)
 	}
 	unlock, err := platform.TryLock(path)
 	if errors.Is(err, platform.ErrLocked) {
 		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("start %s: %w", name, err)
+		return nil, nil, failed(msgStartFailed, name, err)
 	}
 	defer unlock()
 	if gone, err := s.agentGone(name); err != nil || !gone {
 		if err != nil {
-			err = fmt.Errorf("start %s: %w", name, err)
+			err = failed(msgStartFailed, name, err)
 		}
 		return nil, nil, err
 	}
@@ -198,20 +200,20 @@ func (s *Service) launch(ctx context.Context, name vm.Name, progress func(vm.Pro
 		if !relaunch && time.Since(launched) >= relaunchInterval {
 			gone, err := s.agentGone(name)
 			if err != nil {
-				return nil, nil, fmt.Errorf("start %s: %w", name, err)
+				return nil, nil, failed(msgStartFailed, name, err)
 			}
 			relaunch = gone
 		}
 		if relaunch {
 			if launches == maxLaunches {
-				return nil, nil, fmt.Errorf("start %s: the agent exited without serving, %d times", name, launches)
+				return nil, nil, failed(msgStartFailed, name, l10n.NewError(msgAgentExited, l10n.Data{"Count": strconv.Itoa(launches)}))
 			}
 			// The virtual machine may have been deleted meanwhile.
 			if _, err := s.cfg.Store.Load(name); err != nil {
 				return nil, nil, err
 			}
 			if err := s.cfg.LaunchAgent(ctx, name); err != nil && !errors.Is(err, platform.ErrLocked) {
-				return nil, nil, fmt.Errorf("start %s: launch the agent: %w", name, err)
+				return nil, nil, failed(msgStartFailed, name, l10n.Wrap(err, msgLaunchAgentFailed, nil))
 			}
 			launches++
 			launched = time.Now()
@@ -226,7 +228,7 @@ func (s *Service) launch(ctx context.Context, name vm.Name, progress func(vm.Pro
 			return nil, nil, s.startFailure(name, "", nil)
 		}
 		if !time.Now().Before(deadline) {
-			return nil, nil, fmt.Errorf("start %s: the agent did not respond within %v: %w", name, launchTimeout, err)
+			return nil, nil, failed(msgStartFailed, name, after(msgAgentNoResponse, launchTimeout, err))
 		}
 		if err := sleep(ctx, pollInterval); err != nil {
 			return nil, nil, err
@@ -287,11 +289,11 @@ func (s *Service) startFailure(name vm.Name, failure string, streamErr error) er
 	}
 	switch {
 	case failure != "":
-		return fmt.Errorf("start %s: %s", name, failure)
+		return failed(msgStartFailed, name, errors.New(failure))
 	case streamErr != nil:
-		return fmt.Errorf("start %s: %w", name, streamErr)
+		return failed(msgStartFailed, name, streamErr)
 	}
-	return fmt.Errorf("start %s: the virtual machine stopped before it was ready", name)
+	return failed(msgStartFailed, name, l10n.NewError(msgStoppedBeforeReady, nil))
 }
 
 // stateMark identifies a version of the recorded runtime state, so that a
@@ -346,7 +348,7 @@ func (s *Service) stop(parent context.Context, name vm.Name) error {
 		// Only an agent that holds the lock can be running.
 		free, err := s.agentGone(name)
 		if err != nil {
-			return fmt.Errorf("stop %s: %w", name, err)
+			return failed(msgStopFailed, name, err)
 		}
 		if free {
 			return nil
@@ -355,7 +357,7 @@ func (s *Service) stop(parent context.Context, name vm.Name) error {
 			if parent.Err() != nil {
 				return parent.Err()
 			}
-			return fmt.Errorf("stop %s: still running after %v", name, exitTimeout)
+			return failed(msgStopFailed, name, after(msgStillRunning, exitTimeout, nil))
 		}
 	}
 }
@@ -405,7 +407,7 @@ func (s *Service) Delete(ctx context.Context, name vm.Name) (err error) {
 	}
 	unlock, err := s.lockVM(ctx, name)
 	if err != nil {
-		return fmt.Errorf("delete %s: %w", name, err)
+		return failed(msgDeleteFailed, name, err)
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
 	return s.cfg.Store.Delete(name)
@@ -425,7 +427,7 @@ func (s *Service) lockVM(ctx context.Context, name vm.Name) (unlock func() error
 			return unlock, err
 		}
 		if !time.Now().Before(deadline) {
-			return nil, fmt.Errorf("its agent is still running after %v: %w", exitTimeout, err)
+			return nil, after(msgAgentStillRunning, exitTimeout, err)
 		}
 		if err := sleep(ctx, pause); err != nil {
 			return nil, err

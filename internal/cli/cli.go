@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
 	"github.com/CagoDev/cago/internal/app"
 	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
@@ -36,8 +38,14 @@ type Env struct {
 	Localizer *l10n.Localizer
 }
 
-// usage is the help text.
-const usage = `Usage:
+// The texts that the CLI shows. The messages do not include the "cago: "
+// prefix: report and fail add it to the lines they write.
+var (
+	// msgUsage is the help text, printed with a newline after it.
+	msgUsage = &i18n.Message{
+		ID:          "cli.usage",
+		Description: "The help of cago -h. Keep the command lines, the options and <name>, <command>, [args] untranslated, and align the descriptions in a column.",
+		Other: `Usage:
   cago                                open the TUI
   cago -d <name>                      open a shell in the virtual machine <name>,
                                       in the current directory, which is mounted
@@ -48,12 +56,38 @@ const usage = `Usage:
 Everything after -- is passed to the command untouched.
 
 Exit status of a command run with --: the command's exit status, 125 if
-Cago itself fails, or 128+N if the command was ended by signal N.
-`
+Cago itself fails, or 128+N if the command was ended by signal N.`,
+	}
+	msgSeeHelp = &i18n.Message{
+		ID:          "cli.seeHelp",
+		Description: "Shown after a mistake on the command line.",
+		Other:       "Run 'cago --help' for usage.",
+	}
+	msgProgress = &i18n.Message{
+		ID:          "cli.progress",
+		Description: "A step of starting the virtual machine Name, shown on standard error while it boots. Stage is the step, such as \"Waiting for the virtual machine to boot\".",
+		Other:       "starting {{.Name}}: {{.Stage}}",
+	}
+	msgNoSuchVM = &i18n.Message{
+		ID:          "cli.noSuchVM",
+		Description: "Error: there is no virtual machine called Name.",
+		Other:       "no such VM: {{.Name}}",
+	}
+	msgMountSkipped = &i18n.Message{
+		ID:          "cli.mountSkipped",
+		Description: "Shown when the current directory Dir, a Windows path, cannot be mounted in the virtual machine, so the shell starts in the home directory of the virtual machine instead.",
+		Other:       "{{.Dir}} cannot be mounted (network and device paths are not supported); the shell opens in the home directory",
+	}
+	msgInterrupted = &i18n.Message{
+		ID:          "cli.interrupted",
+		Description: "Error shown when the user pressed Ctrl-C or Ctrl-Break while the virtual machine was starting or a session ran.",
+		Other:       "interrupted",
+	}
+)
 
 // ErrInterrupted is the cause with which the caller of Run cancels its
 // context when the user interrupts cago (Ctrl-C or Ctrl-Break).
-var ErrInterrupted = errors.New("interrupted")
+var ErrInterrupted = l10n.NewError(msgInterrupted, nil)
 
 // exitInterrupted is the exit code of a session or start ended by
 // ErrInterrupted: 128 plus the number of SIGINT, as docker run reports it.
@@ -83,7 +117,8 @@ type sessions struct {
 func run(ctx context.Context, env Env, s sessions) int {
 	cmd, err := parse(env.Args)
 	if uerr := (*usageError)(nil); errors.As(err, &uerr) {
-		fmt.Fprintf(env.Stderr, "cago: %v\nRun 'cago --help' for usage.\n", uerr)
+		env.report(env.Localizer.Error(uerr))
+		fmt.Fprintln(env.Stderr, env.Localizer.Text(msgSeeHelp, nil))
 		return vm.ExitCagoError
 	}
 	if err != nil {
@@ -91,12 +126,12 @@ func run(ctx context.Context, env Env, s sessions) int {
 	}
 	switch cmd.kind {
 	case showHelp:
-		fmt.Fprint(env.Stdout, usage)
+		fmt.Fprintln(env.Stdout, env.Localizer.Text(msgUsage, nil))
 		return 0
 	case openTUI:
 		if !env.interactive() {
 			// The TUI needs a terminal (architecture §2.2).
-			fmt.Fprint(env.Stderr, usage)
+			fmt.Fprintln(env.Stderr, env.Localizer.Text(msgUsage, nil))
 			return exitNoTerminal
 		}
 		if err := env.RunTUI(ctx); err != nil {
@@ -121,7 +156,7 @@ func session(ctx context.Context, env Env, s sessions, cmd command) int {
 		Stdout:  env.Stdout,
 		Stderr:  env.Stderr,
 		Progress: func(p vm.Progress) {
-			fmt.Fprintf(env.Stderr, "cago: starting %s: %s\n", cmd.name, p.Stage)
+			env.report(env.Localizer.Text(msgProgress, l10n.Data{"Name": cmd.name.String(), "Stage": p.Stage.Text(env.Localizer)}))
 		},
 	}
 	if env.interactive() {
@@ -134,24 +169,30 @@ func session(ctx context.Context, env Env, s sessions, cmd command) int {
 		res, err = s.exec(ctx, cmd.name, cmd.argv, opts)
 	}
 	if err != nil && errors.Is(context.Cause(ctx), ErrInterrupted) {
-		fmt.Fprintf(env.Stderr, "cago: %v\n", ErrInterrupted)
+		env.report(env.Localizer.Error(ErrInterrupted))
 		return exitInterrupted
 	}
 	if errors.Is(err, app.ErrNotFound) {
-		err = fmt.Errorf("no such VM: %s", cmd.name)
+		err = l10n.Mark(app.ErrNotFound, msgNoSuchVM, l10n.Data{"Name": cmd.name.String()})
 	}
 	if err != nil {
 		return env.fail(err)
 	}
 	if res.MountSkipped {
-		fmt.Fprintf(env.Stderr, "cago: %s cannot be mounted (network and device paths are not supported); the shell opens in the home directory\n", opts.HostDir)
+		env.report(env.Localizer.Text(msgMountSkipped, l10n.Data{"Dir": opts.HostDir}))
 	}
 	return res.ExitCode
 }
 
-// fail reports err, a failure of Cago itself, and returns its exit code.
+// report writes the line text to standard error, after the program name.
+func (env Env) report(text string) {
+	fmt.Fprintf(env.Stderr, "cago: %s\n", text)
+}
+
+// fail reports err, a failure of Cago itself, in the user's language and
+// returns its exit code.
 func (env Env) fail(err error) int {
-	fmt.Fprintf(env.Stderr, "cago: %v\n", err)
+	env.report(env.Localizer.Error(err))
 	return vm.ExitCagoError
 }
 

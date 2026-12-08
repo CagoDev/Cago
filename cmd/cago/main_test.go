@@ -54,6 +54,10 @@ func TestDataDirReportsAMissingHomeDirectory(t *testing.T) {
 	if !errors.Is(err, noHome) {
 		t.Errorf("dataDir error = %v, want it to wrap %v", err, noHome)
 	}
+	// The way out is part of the message; the reason follows it.
+	if want := "the data directory cannot be determined (set CAGO_HOME to choose one): no home"; err == nil || err.Error() != want {
+		t.Errorf("dataDir error = %v, want %q", err, want)
+	}
 }
 
 func TestOpenDataDirCreatesAndRestrictsANewDirectory(t *testing.T) {

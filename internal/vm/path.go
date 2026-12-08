@@ -1,16 +1,39 @@
 package vm
 
 import (
-	"errors"
-	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
+	"github.com/CagoDev/cago/internal/l10n"
 )
 
-// ErrUnsupportedPath is returned (wrapped) for host paths that are valid on
-// Windows but cannot be mounted: network (UNC) paths such as \\server\share
-// and \\?\UNC\server\share, and device paths that do not name a directory on
-// a drive letter, such as \\.\PhysicalDrive0 or \\?\Volume{...}\.
-var ErrUnsupportedPath = errors.New("unsupported host path")
+// ErrUnsupportedPath is matched (errors.Is) by the errors for host paths
+// that are valid on Windows but cannot be mounted: network (UNC) paths such
+// as \\server\share and \\?\UNC\server\share, and device paths that do not
+// name a directory on a drive letter, such as \\.\PhysicalDrive0 or
+// \\?\Volume{...}\.
+var ErrUnsupportedPath = l10n.NewError(msgUnsupportedPath, nil)
+
+var (
+	msgUnsupportedPath = &i18n.Message{ID: "vm.unsupportedPath", Other: "unsupported host path"}
+	msgNetworkPath     = &i18n.Message{
+		ID:          "vm.networkPath",
+		Description: "Path is a Windows path in double quotes, with each backslash doubled.",
+		Other:       "unsupported host path: {{.Path}} is a network or device path",
+	}
+	msgRelativePath = &i18n.Message{
+		ID:          "vm.relativePath",
+		Description: "Path is a Windows path in double quotes, with each backslash doubled.",
+		Other:       "host path {{.Path}} is not an absolute path starting with a drive letter",
+	}
+	msgDotComponent = &i18n.Message{
+		ID:          "vm.dotComponent",
+		Description: "Path is a Windows path in double quotes, with each backslash doubled; Component is \".\" or \"..\" in double quotes.",
+		Other:       "host path {{.Path}} contains a {{.Component}} component",
+	}
+)
 
 // GuestPath returns the path inside the virtual machine at which the absolute
 // Windows path hostPath is mounted. The mapping follows WSL: the drive letter
@@ -43,18 +66,18 @@ func parseHostPath(p string) (string, []string, error) {
 		// A local device prefix (\\?\ or \\.\) followed by a drive path, as
 		// produced by long-path APIs, names an ordinary local directory.
 		if len(p) < 4 || (p[2] != '?' && p[2] != '.') || !isSeparator(rune(p[3])) || !isDrivePath(p[4:]) {
-			return "", nil, fmt.Errorf("%w: %q is a network or device path", ErrUnsupportedPath, p)
+			return "", nil, l10n.Mark(ErrUnsupportedPath, msgNetworkPath, l10n.Data{"Path": strconv.Quote(p)})
 		}
 		dosPath = p[4:]
 	}
 	if !isDrivePath(dosPath) {
-		return "", nil, fmt.Errorf("host path %q is not an absolute path starting with a drive letter", p)
+		return "", nil, l10n.NewError(msgRelativePath, l10n.Data{"Path": strconv.Quote(p)})
 	}
 	drive := strings.ToLower(dosPath[:1])
 	parts := strings.FieldsFunc(dosPath[2:], isSeparator)
 	for _, c := range parts {
 		if c == "." || c == ".." {
-			return "", nil, fmt.Errorf("host path %q contains a %q component", p, c)
+			return "", nil, l10n.NewError(msgDotComponent, l10n.Data{"Path": strconv.Quote(p), "Component": strconv.Quote(c)})
 		}
 	}
 	return drive, parts, nil

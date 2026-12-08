@@ -2,10 +2,26 @@ package vm
 
 import (
 	"errors"
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
+	"github.com/CagoDev/cago/internal/l10n"
+)
+
+var (
+	msgSizeTooLarge = &i18n.Message{
+		ID:          "vm.sizeTooLarge",
+		Description: "Size is the rejected text in double quotes, such as \"99999TiB\".",
+		Other:       "invalid size {{.Size}}: too large",
+	}
+	msgSizeSyntax = &i18n.Message{
+		ID:          "vm.sizeSyntax",
+		Description: "Size is the rejected text in double quotes, such as \"4GB\". B, KiB, MiB, GiB and TiB are unit symbols that must be typed as shown.",
+		Other:       "invalid size {{.Size}}: want an integer followed by B, KiB, MiB, GiB or TiB",
+	}
 )
 
 // Size is an amount of memory or disk space in bytes.
@@ -50,14 +66,14 @@ func ParseSize(s string) (Size, error) {
 		}
 		n, err := strconv.ParseUint(num, 10, 64)
 		if errors.Is(err, strconv.ErrRange) || err == nil && n > math.MaxUint64/uint64(u.size) {
-			return 0, fmt.Errorf("invalid size %q: too large", s)
+			return 0, l10n.NewError(msgSizeTooLarge, l10n.Data{"Size": strconv.Quote(s)})
 		}
 		if err != nil {
 			break
 		}
 		return Size(n) * u.size, nil
 	}
-	return 0, fmt.Errorf("invalid size %q: want an integer followed by B, KiB, MiB, GiB or TiB", s)
+	return 0, l10n.NewError(msgSizeSyntax, l10n.Data{"Size": strconv.Quote(s)})
 }
 
 // String formats s with the largest binary unit that represents it exactly,

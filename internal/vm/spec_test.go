@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -122,6 +123,64 @@ func TestSpecValidateZeroReportsEveryField(t *testing.T) {
 	for _, field := range []string{"CPUs", "memory", "disk"} {
 		if !strings.Contains(err.Error(), field) {
 			t.Errorf("Validate(zero) = %q, want it to mention %s", err, field)
+		}
+	}
+}
+
+func TestSpecValidateReportsEachProblemOnItsOwnLine(t *testing.T) {
+	t.Parallel()
+	err := vm.Spec{}.Validate()
+	want := "CPUs must be between 1 and 128, got 0\n" +
+		"memory must be between 512MiB and 1TiB, got 0B\n" +
+		"disk must be between 10GiB and 16TiB, got 0B"
+	if got := err.Error(); got != want {
+		t.Errorf("Validate(zero).Error() = %q, want %q", got, want)
+	}
+	if got := l10n.New().Error(err); got != want {
+		t.Errorf("Localizer.Error(Validate(zero)) = %q, want %q", got, want)
+	}
+}
+
+func TestSpecValidateOneProblem(t *testing.T) {
+	t.Parallel()
+	s := vm.DefaultSpec()
+	s.Memory = 2 * vm.TiB
+	err := s.Validate()
+	if !errors.Is(err, vm.ErrInvalidSpec) {
+		t.Fatalf("Validate = %v, want ErrInvalidSpec", err)
+	}
+	want := "memory must be between 512MiB and 1TiB, got 2TiB"
+	if got := l10n.New().Error(err); got != want {
+		t.Errorf("Localizer.Error(Validate) = %q, want %q", got, want)
+	}
+}
+
+func TestSpecValidateUpdateShrinkText(t *testing.T) {
+	t.Parallel()
+	old := vm.Spec{CPUs: 2, Memory: 4 * vm.GiB, Disk: 64 * vm.GiB}
+	next := old
+	next.Disk = 32 * vm.GiB
+	err := old.ValidateUpdate(next)
+	if !errors.Is(err, vm.ErrDiskShrink) {
+		t.Fatalf("ValidateUpdate = %v, want ErrDiskShrink", err)
+	}
+	want := "disk size cannot be reduced: from 64GiB to 32GiB"
+	if got := err.Error(); got != want {
+		t.Errorf("ValidateUpdate.Error() = %q, want %q", got, want)
+	}
+	if got := l10n.New().Error(err); got != want {
+		t.Errorf("Localizer.Error(ValidateUpdate) = %q, want %q", got, want)
+	}
+}
+
+func TestSpecSentinelTexts(t *testing.T) {
+	t.Parallel()
+	for err, want := range map[error]string{
+		vm.ErrInvalidSpec: "invalid virtual machine specification",
+		vm.ErrDiskShrink:  "disk size cannot be reduced",
+	} {
+		if got := l10n.New().Error(err); got != want {
+			t.Errorf("Localizer.Error = %q, want %q", got, want)
 		}
 	}
 }
