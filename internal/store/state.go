@@ -18,6 +18,9 @@ type State struct {
 	State vm.State
 	// PID is the process ID of the agent, or 0 if no agent runs.
 	PID int
+	// Error describes why the virtual machine failed, so that it can be
+	// shown after the agent has exited. It is empty if nothing failed.
+	Error string
 }
 
 // stateFileV1 is the layout of state.json in format version 1.
@@ -25,6 +28,7 @@ type stateFileV1 struct {
 	Version int      `json:"version"`
 	State   vm.State `json:"state"`
 	PID     int      `json:"pid"`
+	Error   string   `json:"error,omitempty"`
 }
 
 // SaveState replaces the runtime state of the virtual machine called name.
@@ -34,7 +38,7 @@ func (s *Store) SaveState(name vm.Name, state State) (err error) {
 	if err := checkName(name); err != nil {
 		return err
 	}
-	data, err := json.Marshal(stateFileV1{Version: formatVersion, State: state.State, PID: state.PID})
+	data, err := json.Marshal(stateFileV1{Version: formatVersion, State: state.State, PID: state.PID, Error: state.Error})
 	if err != nil {
 		return err
 	}
@@ -88,5 +92,5 @@ func decodeState(data []byte) (State, error) {
 	if err := dec.Decode(&f); err != nil {
 		return State{}, err
 	}
-	return State{State: f.State, PID: f.PID}, nil
+	return State{State: f.State, PID: f.PID, Error: f.Error}, nil
 }

@@ -57,6 +57,31 @@ func TestSaveStateMissingVMIsNotFound(t *testing.T) {
 	}
 }
 
+func TestSaveStateWithErrorRoundTrip(t *testing.T) {
+	t.Parallel()
+	s, home := newStore(t)
+	name := mustName(t, "work")
+	if err := s.Create(name, vm.DefaultSpec()); err != nil {
+		t.Fatal(err)
+	}
+	want := store.State{State: vm.Stopped, PID: 0, Error: `cloud-init failed: "runcmd"`}
+	if err := s.SaveState(name, want); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(home, "data", "work", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRaw := `{"version":1,"state":"stopped","pid":0,"error":"cloud-init failed: \"runcmd\""}` + "\n"
+	if string(raw) != wantRaw {
+		t.Errorf("state.json = %q, want %q", raw, wantRaw)
+	}
+	got, err := s.LoadState(name)
+	if err != nil || got != want {
+		t.Errorf("LoadState = %+v, %v; want %+v", got, err, want)
+	}
+}
+
 func TestLoadStateMissingVMIsNotFound(t *testing.T) {
 	t.Parallel()
 	s, _ := newStore(t)
@@ -75,6 +100,8 @@ func TestLoadStateRejectsInvalidFiles(t *testing.T) {
 		{"unknown field", `{"version":1,"state":"running","pid":1,"port":22}`, nil},
 		{"missing version", `{"state":"running","pid":1}`, nil},
 		{"newer version", `{"version":2,"state":"running","pid":1}`, store.ErrUnsupportedVersion},
+		{"error not a string", `{"version":1,"state":"stopped","pid":0,"error":42}`, nil},
+		{"misspelt error", `{"version":1,"state":"stopped","pid":0,"err":"x"}`, nil},
 		{"unknown state", `{"version":1,"state":"paused","pid":1}`, nil},
 		{"truncated", `{"version":1,"state":"runn`, nil},
 		{"empty file", "", nil},
