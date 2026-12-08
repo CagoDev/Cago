@@ -593,3 +593,12 @@ func TestAgentMayImportGuestssh(t *testing.T) {
 	})
 	assertNone(t, runCheck(t, root))
 }
+
+func TestAppTestsMayImportAgentAndAgenttest(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"internal/app/app.go":      "package app\n\nimport _ \"example.com/m/internal/agent\"\n",
+		"internal/app/app_test.go": "package app_test\n\nimport (\n\t_ \"example.com/m/internal/agent\"\n\t_ \"example.com/m/internal/agent/agenttest\"\n)\n",
+	})
+	assertExactly(t, runCheck(t, root),
+		`internal/app/app.go:3: package internal/app must not import internal/agent`)
+}

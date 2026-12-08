@@ -47,7 +47,9 @@ var depRules = map[string]rule{
 	"internal/app": {deps: []string{
 		"internal/vm", "internal/api", "internal/store", "internal/image", "internal/seed",
 		"internal/qemu", "internal/guestssh", "internal/platform",
-	}, only: map[string][]string{"internal/qemu": {"CreateDisk"}}},
+	}, only: map[string][]string{"internal/qemu": {"CreateDisk"}},
+		// Use-case tests run the real agent in-process against the VM stand-in.
+		testDeps: []string{"internal/agent", "internal/agent/agenttest"}},
 	"internal/tui": {deps: []string{"internal/vm", "internal/app"}},
 	"internal/cli": {deps: []string{"internal/vm", "internal/app", "internal/tui"}},
 
