@@ -51,10 +51,11 @@ type SessionResult struct {
 	// status, or 128 plus the number of the signal that ended it
 	// (architecture §2.5).
 	ExitCode int
-	// Notice, if not empty, is a message for the user about how the session
-	// differs from what was asked, for example that a network path was not
-	// mounted and the shell opened in the home directory instead.
-	Notice string
+	// MountSkipped reports that SessionOptions.HostDir was not mounted
+	// because it is a network or device path (vm.ErrUnsupportedPath), and
+	// that the shell opened in the home directory instead (architecture
+	// §2.4). The caller tells the user.
+	MountSkipped bool
 }
 
 // Enter opens an interactive login shell in the virtual machine called
@@ -63,8 +64,8 @@ type SessionResult struct {
 // path of opts.HostDir, which is mounted, or else in the home directory.
 //
 // A host directory that cannot be mounted, such as a network (UNC) path, is
-// not mounted: the shell opens in the home directory and the result carries
-// a notice saying so (architecture §2.4). An error is returned only if Cago
+// not mounted: the shell opens in the home directory and the result reports
+// MountSkipped (architecture §2.4). An error is returned only if Cago
 // itself fails.
 func (s *Service) Enter(ctx context.Context, name vm.Name, opts SessionOptions) (SessionResult, error) {
 	if opts.Terminal == nil {
@@ -76,7 +77,7 @@ func (s *Service) Enter(ctx context.Context, name vm.Name, opts SessionOptions) 
 	var res SessionResult
 	dir, err := s.mount(ctx, name, opts.HostDir)
 	if errors.Is(err, vm.ErrUnsupportedPath) {
-		res.Notice = fmt.Sprintf("%s cannot be mounted (network and device paths are not supported); the shell opens in the home directory", opts.HostDir)
+		res.MountSkipped = true
 		err = nil
 	}
 	if err != nil {

@@ -148,8 +148,8 @@ func TestEnterOpensAShellInTheHomeDirectory(t *testing.T) {
 		if res.ExitCode != 7 {
 			t.Errorf("exit code = %d, want 7", res.ExitCode)
 		}
-		if res.Notice != "" {
-			t.Errorf("notice = %q, want none", res.Notice)
+		if res.MountSkipped {
+			t.Error("MountSkipped = true, want false")
 		}
 		if !strings.Contains(out.String(), "/home/cago\r\n") {
 			t.Errorf("shell output %q does not show the home directory", out.String())
@@ -174,7 +174,7 @@ func TestEnterOpensTheShellInTheMountedDirectory(t *testing.T) {
 		res, err := e.svc.Enter(context.Background(), n, app.SessionOptions{
 			HostDir: hostDir, Stdin: strings.NewReader("pwd\rcat notes.txt\rexit\r"), Stdout: &out, Terminal: terminal(),
 		})
-		if err != nil || res.ExitCode != 0 || res.Notice != "" {
+		if err != nil || res.ExitCode != 0 || res.MountSkipped {
 			t.Fatalf("Enter = %+v, %v; want exit code 0 without notice", res, err)
 		}
 		if !strings.Contains(out.String(), guestDir+"\r\n") || !strings.Contains(out.String(), "host notes") {
@@ -195,8 +195,8 @@ func TestEnterFallsBackToTheHomeDirectoryOnANetworkPath(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Enter: %v", err)
 		}
-		if !strings.Contains(res.Notice, uncPath) || !strings.Contains(res.Notice, "cannot be mounted") {
-			t.Errorf("notice = %q, want one saying that %s cannot be mounted", res.Notice, uncPath)
+		if !res.MountSkipped {
+			t.Errorf("MountSkipped = false, want true: %s cannot be mounted", uncPath)
 		}
 		if !strings.Contains(out.String(), "/home/cago\r\n") {
 			t.Errorf("shell output %q does not show the home directory", out.String())

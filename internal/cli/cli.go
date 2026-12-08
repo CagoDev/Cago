@@ -143,8 +143,8 @@ func session(ctx context.Context, env Env, s sessions, cmd command) int {
 	if err != nil {
 		return env.fail(err)
 	}
-	if res.Notice != "" {
-		fmt.Fprintf(env.Stderr, "cago: %s\n", res.Notice)
+	if res.MountSkipped {
+		fmt.Fprintf(env.Stderr, "cago: %s cannot be mounted (network and device paths are not supported); the shell opens in the home directory\n", opts.HostDir)
 	}
 	return res.ExitCode
 }

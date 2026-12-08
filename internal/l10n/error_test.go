@@ -70,3 +70,41 @@ func TestLocalizeError(t *testing.T) {
 		t.Errorf("Error(nil) = %q, want empty", got)
 	}
 }
+
+func TestMark(t *testing.T) {
+	t.Parallel()
+	errInvalid := errors.New("invalid specification")
+	err := l10n.Mark(errInvalid, msgNoDisk, l10n.Data{"Path": "d.qcow2"})
+	if got, want := err.Error(), "the disk d.qcow2 is missing"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if !errors.Is(err, errInvalid) {
+		t.Error("errors.Is(err, errInvalid) = false, want true")
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Error("errors.Is(err, fs.ErrNotExist) = true, want false")
+	}
+	if errors.Unwrap(err) != nil {
+		t.Errorf("Unwrap = %v, want nil: the sentinel is not the cause", errors.Unwrap(err))
+	}
+	loc := l10n.NewFromFS(t, errorLocales, "zh-CN")
+	if got, want := loc.Error(err), "磁盘 d.qcow2 不存在"; got != want {
+		t.Errorf("Localizer.Error = %q, want %q", got, want)
+	}
+	if got, want := loc.Error(fmt.Errorf("start: %w", err)), "start: 磁盘 d.qcow2 不存在"; got != want {
+		t.Errorf("Localizer.Error of a wrapped mark = %q, want %q", got, want)
+	}
+}
+
+func TestSentinel(t *testing.T) {
+	t.Parallel()
+	// A localized error can itself be a sentinel.
+	errBusy := l10n.NewError(msgStart, l10n.Data{"Name": "dev"})
+	err := fmt.Errorf("create dev: %w", errBusy)
+	if !errors.Is(err, errBusy) {
+		t.Error("errors.Is(err, errBusy) = false, want true")
+	}
+	if errors.Is(l10n.NewError(msgStart, l10n.Data{"Name": "dev"}), errBusy) {
+		t.Error("two errors with the same message are the same error; want distinct sentinels")
+	}
+}

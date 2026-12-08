@@ -1,3 +1,39 @@
 ["l10n.cause"]
 description = "An error message followed by the error that caused it."
 other = "{{.Message}}: {{.Cause}}"
+
+["vm.stageCreatingDisk"]
+description = "Boot stage of a virtual machine."
+other = "Creating the disk"
+
+["vm.stageDownloadingImage"]
+description = "Boot stage of a virtual machine."
+other = "Downloading the base image"
+
+["vm.stageProvisioning"]
+description = "Boot stage of a virtual machine."
+other = "Setting up the virtual machine (first boot)"
+
+["vm.stageStartingVM"]
+description = "Boot stage of a virtual machine."
+other = "Starting the virtual machine"
+
+["vm.stageWaitingForSSH"]
+description = "Boot stage of a virtual machine."
+other = "Waiting for the virtual machine to boot"
+
+["vm.stateRunning"]
+description = "State of a virtual machine, shown in a table column."
+other = "running"
+
+["vm.stateStarting"]
+description = "State of a virtual machine, shown in a table column."
+other = "starting"
+
+["vm.stateStopped"]
+description = "State of a virtual machine, shown in a table column."
+other = "stopped"
+
+["vm.stateStopping"]
+description = "State of a virtual machine, shown in a table column."
+other = "stopping"

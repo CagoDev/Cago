@@ -300,7 +300,6 @@ func TestEnterShell(t *testing.T) {
 	}{
 		{sessionEndedMsg{name: dev, result: app.SessionResult{ExitCode: 0}}, "Left dev (exit code 0)", false},
 		{sessionEndedMsg{name: dev, result: app.SessionResult{ExitCode: 130}}, "Left dev (exit code 130)", false},
-		{sessionEndedMsg{name: dev, result: app.SessionResult{Notice: "not mounted"}}, "Left dev (exit code 0); not mounted", false},
 		{sessionEndedMsg{name: dev, err: errors.New("boot timed out")}, "Could not enter dev: boot timed out", true},
 	}
 	for _, tt := range tests {

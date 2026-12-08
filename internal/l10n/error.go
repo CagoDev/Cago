@@ -18,7 +18,20 @@ type localizedError struct {
 	msg   *i18n.Message
 	data  Data
 	cause error
+	// kind is the sentinel error that errors.Is matches; it is not shown.
+	kind error
 }
+
+// Mark returns an error whose message is m with the template fields in data
+// and for which errors.Is(err, kind) reports true. Unlike with Wrap, the
+// message of kind is not shown: kind classifies the error, such as
+// vm.ErrInvalidSpec, while m says what exactly is wrong.
+func Mark(kind error, m *i18n.Message, data Data) error {
+	return &localizedError{msg: m, data: data, kind: kind}
+}
+
+// Is reports whether target is the kind given to Mark.
+func (e *localizedError) Is(target error) bool { return e.kind != nil && target == e.kind }
 
 // NewError returns an error whose message is m with the template fields in
 // data. Its Error method renders the message in English; Localizer.Error

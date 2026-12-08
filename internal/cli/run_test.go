@@ -256,12 +256,13 @@ func TestRunEnterOpensAShellInTheCurrentDirectory(t *testing.T) {
 	}
 }
 
-func TestRunEnterPrintsTheNotice(t *testing.T) {
+func TestRunEnterReportsASkippedMount(t *testing.T) {
 	t.Parallel()
 	s := newStdio(t)
-	rec := &recorder{result: app.SessionResult{Notice: "the directory cannot be mounted"}}
+	rec := &recorder{result: app.SessionResult{MountSkipped: true}}
 	run(t.Context(), testEnv(s, []string{"-d", "work"}, s.in, s.out), rec.sessions())
-	if errOut, want := read(t, s.err), "cago: the directory cannot be mounted\n"; errOut != want {
+	want := `cago: E:\work cannot be mounted (network and device paths are not supported); the shell opens in the home directory` + "\n"
+	if errOut := read(t, s.err); errOut != want {
 		t.Errorf("stderr = %q, want %q", errOut, want)
 	}
 }

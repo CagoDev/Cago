@@ -310,11 +310,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m = m.fail(failure("enter", msg.name, msg.err))
 		} else {
-			text := fmt.Sprintf("Left %s (exit code %d)", msg.name, msg.result.ExitCode)
-			if msg.result.Notice != "" {
-				text += "; " + msg.result.Notice
-			}
-			m = m.report(text)
+			// The TUI mounts no directory, so MountSkipped is never set.
+			m = m.report(fmt.Sprintf("Left %s (exit code %d)", msg.name, msg.result.ExitCode))
 		}
 		return m.refresh()
 	case spinner.TickMsg:
