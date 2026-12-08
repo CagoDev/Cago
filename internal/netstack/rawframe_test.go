@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/CagoDev/cago/internal/vm"
 	"gvisor.dev/gvisor/pkg/tcpip"
 	"gvisor.dev/gvisor/pkg/tcpip/header"
 )
@@ -72,7 +73,7 @@ func guestFrame(proto tcpip.TransportProtocolNumber, dst tcpip.Address, port uin
 	}
 	b := make([]byte, header.EthernetMinimumSize+header.IPv4MinimumSize+transportLen)
 	header.Ethernet(b).Encode(&header.EthernetFields{
-		SrcAddr: mac(guestMAC),
+		SrcAddr: mac(vm.GuestMAC().String()),
 		DstAddr: mac(gatewayMAC),
 		Type:    header.IPv4ProtocolNumber,
 	})

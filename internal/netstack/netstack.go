@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/CagoDev/cago/internal/vm"
 	"github.com/containers/gvisor-tap-vsock/pkg/services/dhcp"
 	"github.com/containers/gvisor-tap-vsock/pkg/services/dns"
 	"github.com/containers/gvisor-tap-vsock/pkg/services/forwarder"
@@ -42,7 +43,6 @@ const (
 	gatewayIP  = "192.168.127.1"
 	guestIP    = "192.168.127.2"
 	gatewayMAC = "5a:94:ef:e4:0c:dd"
-	guestMAC   = "5a:94:ef:e4:0c:ee"
 	mtu        = 1500
 	nicID      = tcpip.NICID(1)
 )
@@ -198,7 +198,7 @@ func (n *Network) startDHCP() error {
 	if err := pool.Reserve(gatewayIP, gatewayMAC); err != nil {
 		return err
 	}
-	if err := pool.Reserve(guestIP, guestMAC); err != nil {
+	if err := pool.Reserve(guestIP, vm.GuestMAC().String()); err != nil {
 		return err
 	}
 	server, err := dhcp.New(&types.Configuration{
@@ -306,10 +306,9 @@ func (c *monotonicClock) NowMonotonic() tcpip.MonotonicTime {
 }
 
 // GuestMAC returns the MAC address that the guest's network card must use
-// to be given the guest address by DHCP.
+// to be given the guest address by DHCP. It is always vm.GuestMAC.
 func (n *Network) GuestMAC() net.HardwareAddr {
-	mac, _ := net.ParseMAC(guestMAC)
-	return mac
+	return vm.GuestMAC()
 }
 
 // ServeQEMU connects the hypervisor to the network through conn, which
