@@ -373,39 +373,52 @@ func (c contract) readyShell(t *testing.T, client *ssh.Client) (*liveSession, bo
 	t.Helper()
 	l := c.open(t, client, true, "")
 	// The echo of the typed line does not contain the word, its output
-	// does.
+	// does. The shell is ready once it has printed the next prompt: bash
+	// prints it after readline has put the terminal back into raw mode. A
+	// key that arrives before that goes through the terminal's canonical
+	// mode, where Ctrl-D would reach readline as a NUL byte.
 	if _, err := io.WriteString(l.stdin, "echo rea\"\"dy\r"); err != nil {
 		t.Errorf("write to the shell: %v", err)
 		return nil, false
 	}
-	if !c.wait(l.output.contains("ready")) {
+	if !c.wait(l.output.matches(func(output string) bool { return promptAfter(output, "ready") })) {
 		t.Errorf("interactive shell not ready after %v; output %q", c.cfg.Timeout, l.output.String())
 		return nil, false
 	}
 	return l, true
 }
 
-// watchedBuffer collects output and tells when it contains a text.
+// watchedBuffer collects output and tells when it matches a condition.
 type watchedBuffer struct {
 	mu       sync.Mutex
 	buf      bytes.Buffer
-	watchers map[string]chan struct{}
+	watchers []watcher
+}
+
+// watcher is a condition on the output and the channel closed once it holds.
+type watcher struct {
+	match func(output string) bool
+	ch    chan struct{}
 }
 
 func newWatchedBuffer() *watchedBuffer {
-	return &watchedBuffer{watchers: make(map[string]chan struct{})}
+	return &watchedBuffer{}
 }
 
 func (b *watchedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.buf.Write(p)
-	for s, ch := range b.watchers {
-		if strings.Contains(b.buf.String(), s) {
-			close(ch)
-			delete(b.watchers, s)
+	output := b.buf.String()
+	waiting := b.watchers[:0]
+	for _, w := range b.watchers {
+		if w.match(output) {
+			close(w.ch)
+		} else {
+			waiting = append(waiting, w)
 		}
 	}
+	b.watchers = waiting
 	return len(p), nil
 }
 
@@ -415,17 +428,29 @@ func (b *watchedBuffer) String() string {
 	return b.buf.String()
 }
 
-// contains returns a channel that is closed once the output contains s.
-func (b *watchedBuffer) contains(s string) <-chan struct{} {
+// matches returns a channel that is closed once match holds for the output.
+func (b *watchedBuffer) matches(match func(output string) bool) <-chan struct{} {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	ch := make(chan struct{})
-	if strings.Contains(b.buf.String(), s) {
+	if match(b.buf.String()) {
 		close(ch)
 	} else {
-		b.watchers[s] = ch
+		b.watchers = append(b.watchers, watcher{match: match, ch: ch})
 	}
 	return ch
+}
+
+// contains returns a channel that is closed once the output contains s.
+func (b *watchedBuffer) contains(s string) <-chan struct{} {
+	return b.matches(func(output string) bool { return strings.Contains(output, s) })
+}
+
+// promptAfter reports whether output shows a shell prompt ("$ ") after the
+// last occurrence of marker.
+func promptAfter(output, marker string) bool {
+	i := strings.LastIndex(output, marker)
+	return i >= 0 && strings.Contains(output[i+len(marker):], "$ ")
 }
 
 // runCommand runs command in a new session without PTY and returns its
