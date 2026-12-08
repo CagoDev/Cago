@@ -1,0 +1,120 @@
+package archtest
+
+// This file mirrors docs/design/code-structure.md §3.2 and §3.3. Changing a
+// rule requires changing both the document and this file.
+
+// rule is one row of the dependency table (§3.2). Package paths are relative
+// to the module root and use forward slashes.
+type rule struct {
+	// deps lists the project packages the package may import.
+	deps []string
+	// testDeps lists project packages that only _test.go files may import,
+	// in addition to deps.
+	testDeps []string
+	// any allows importing every project package.
+	any bool
+	// stdlibOnly forbids third-party imports.
+	stdlibOnly bool
+	// only restricts, per imported project package, which exported
+	// identifiers may be used.
+	only map[string][]string
+}
+
+var adapterDeps = []string{"internal/vm"}
+
+// depRules is the dependency table of §3.2. A package (directory) in the
+// repository that has no row here is a violation.
+var depRules = map[string]rule{
+	"internal/vm": {stdlibOnly: true},
+
+	"internal/store":    {deps: adapterDeps},
+	"internal/image":    {deps: adapterDeps},
+	"internal/seed":     {deps: adapterDeps},
+	"internal/netstack": {deps: adapterDeps},
+	"internal/guestssh": {deps: adapterDeps},
+	"internal/mount":    {deps: adapterDeps},
+	"internal/platform": {deps: adapterDeps},
+
+	"internal/qemu": {deps: []string{"internal/vm", "internal/netstack", "internal/platform"}},
+	"internal/api":  {deps: []string{"internal/vm"}},
+	"internal/agent": {deps: []string{
+		"internal/vm", "internal/api", "internal/qemu", "internal/mount", "internal/store", "internal/platform",
+	}, testDeps: []string{"internal/agent/agenttest"}}, // tests use the VM stand-in
+	"internal/agent/agenttest": {deps: []string{"internal/vm", "internal/agent"}},
+	"internal/app": {deps: []string{
+		"internal/vm", "internal/api", "internal/store", "internal/image", "internal/seed",
+		"internal/qemu", "internal/guestssh", "internal/platform",
+	}, only: map[string][]string{"internal/qemu": {"CreateDisk"}}},
+	"internal/tui": {deps: []string{"internal/vm", "internal/app"}},
+	"internal/cli": {deps: []string{"internal/vm", "internal/app", "internal/tui"}},
+
+	"cmd/cago":            {any: true},
+	"internal/systemtest": {any: true},
+	"e2e":                 {any: true},
+
+	// Test-only package listed in §2; it imports no project packages.
+	"internal/archtest": {},
+}
+
+// callRule is one row of the forbidden-call table (§3.3).
+type callRule struct {
+	// names are the forbidden package-level identifiers (functions, types,
+	// variables) as "importpath.Name". Any reference counts, not only calls.
+	names []string
+	// testsOnly limits the rule to _test.go files.
+	testsOnly bool
+	// allowedIn lists package subtrees where the functions may be used.
+	allowedIn []string
+	// allowedInProductionOf lists package subtrees whose non-test files may
+	// use the functions.
+	allowedInProductionOf []string
+	// reason is appended to the violation message.
+	reason string
+}
+
+var callRules = []callRule{
+	{
+		names: []string{
+			"os.Getenv", "os.LookupEnv", "os.Environ", "os.ExpandEnv", "syscall.Getenv", "syscall.Environ",
+			"os.UserHomeDir", "os.UserCacheDir", "os.UserConfigDir",
+		},
+		allowedIn: []string{"cmd/cago", "e2e"},
+		reason:    "is only allowed in cmd/cago; pass environment values as parameters",
+	},
+	{
+		names:     []string{"time.Sleep"},
+		testsOnly: true,
+		reason:    "is forbidden in tests; use testing/synctest (synctest.Sleep / synctest.Wait) or wait on an event",
+	},
+	{
+		names: []string{
+			"os.Setenv", "os.Unsetenv", "os.Clearenv", "syscall.Setenv", "syscall.Unsetenv",
+			"os.CreateTemp", "io/ioutil.TempDir", "io/ioutil.TempFile",
+		},
+		testsOnly: true,
+		reason:    "is forbidden in tests; use t.TempDir() and parameters",
+	},
+	{
+		names:     []string{"os.MkdirTemp"},
+		testsOnly: true,
+		// The e2e per-run data directory lives outside t.TempDir() so that
+		// -e2e.keep can preserve it (code-structure.md §6.6.4).
+		allowedIn: []string{"e2e"},
+		reason:    "is forbidden in tests; use t.TempDir()",
+	},
+	{
+		names: []string{
+			"net.Listen", "net.ListenTCP", "net.ListenUDP", "net.ListenIP", "net.ListenPacket",
+			"net.ListenUnix", "net.ListenUnixgram",
+			"net.Dial", "net.DialTimeout", "net.DialTCP", "net.DialUDP", "net.DialIP", "net.DialUnix",
+			"net.Dialer", "net.ListenConfig",
+			"net/http.ListenAndServe", "net/http.ListenAndServeTLS",
+			"net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm", "net/http.DefaultClient",
+			"net/http/httptest.NewServer", "net/http/httptest.NewTLSServer", "net/http/httptest.NewUnstartedServer",
+		},
+		allowedIn: []string{"e2e"},
+		// QEMU's -netdev stream listener on 127.0.0.1 (architecture.md §4.3).
+		allowedInProductionOf: []string{"internal/qemu"},
+		reason:                "is forbidden outside e2e tests; use net.Pipe or in-memory connections",
+	},
+}

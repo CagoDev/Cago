@@ -139,28 +139,29 @@ e2e/                   端到端测试（构建标签 e2e）
 | `store`、`image`、`seed`、`netstack`、`guestssh`、`mount`、`platform` | `vm`、第三方库 | 除 `vm` 外的项目内包 |
 | `qemu` | `vm`、`netstack`、`platform` | 其他项目内包 |
 | `api` | `vm` | 除 `vm` 外的项目内包 |
-| `agent` | `vm`、`api`、`qemu`、`mount`、`store`、`platform` | `app`、`tui`、`cli` |
+| `agent` | `vm`、`api`、`qemu`、`mount`、`store`、`platform`；测试代码还可以依赖 `agent/agenttest` | `app`、`tui`、`cli` |
 | `agent/agenttest` | `vm`、`agent` | 其他项目内包 |
 | `app` | `vm`、`api`、`store`、`image`、`seed`、`qemu`（仅 `CreateDisk`）、`guestssh`、`platform` | `tui`、`cli`、`agent` |
 | `tui` | `vm`、`app` | 其他项目内包 |
 | `cli` | `vm`、`app`、`tui` | 其他项目内包 |
-| `cmd/cago`、`internal/systemtest`、`e2e` | 全部 | — |
+| `cmd/cago`、`internal/systemtest`、`e2e`（含各自的子目录） | 全部 | — |
+| `internal/archtest` | 标准库 | 项目内的所有包 |
 
-适配器包之间原则上互不依赖，确有需要时在本表中显式列出。
+适配器包之间原则上互不依赖，确有需要时在本表中显式列出。`vm` 不能使用 cgo（`import "C"`）。
 
 ### 3.3 自动检查
 
 `internal/archtest` 在 `go test ./...` 中运行，检查两类规则，违反时测试失败：
 
-1. **依赖规则**：通过 `go list -deps -json ./...` 获取每个包的实际导入，与 §3.2 比较。
+1. **依赖规则**：遍历仓库源码，用 `go/parser` 解析每个文件的导入，与 §3.2 比较。不调用 `go list` 等外部程序，以满足快速测试不启动外部进程的要求。
 2. **禁止的调用**：解析源码，检查以下调用是否出现在不允许的位置。
 
 | 规则 | 防止的问题 |
 |---|---|
-| `os.Getenv`、`os.LookupEnv`、`os.UserHomeDir` 只允许在 `cmd/cago` 中调用 | 测试意外读写真实的 `~/.cago`；包依赖隐藏的全局状态 |
-| 测试代码中禁止 `time.Sleep`，应使用 `synctest` | 依赖真实时间等待 |
-| 测试代码中禁止 `os.Setenv`、`os.MkdirTemp`、`os.CreateTemp`，应使用 `t.TempDir()` | 测试之间互相影响，测试后留下文件 |
-| 快速测试中禁止 `net.Listen`、`net.Dial` 等真实网络调用 | 依赖网络；端口冲突；防火墙提示 |
+| 读取环境变量和用户目录的函数（`os.Getenv`、`os.LookupEnv`、`os.Environ`、`os.ExpandEnv`、`syscall.Getenv`、`syscall.Environ`、`os.UserHomeDir`、`os.UserCacheDir`、`os.UserConfigDir`）只允许在 `cmd/cago` 和 `e2e` 中调用 | 测试意外读写真实的 `~/.cago`；包依赖隐藏的全局状态 |
+| 测试代码中禁止 `time.Sleep`，应使用 `synctest`（`synctest.Sleep`、`synctest.Wait`）或等待具体事件 | 依赖真实时间等待 |
+| 测试代码中禁止修改环境变量（`os.Setenv`、`os.Unsetenv`、`os.Clearenv`、`syscall.Setenv`、`syscall.Unsetenv`）和自行创建临时文件（`os.MkdirTemp`、`os.CreateTemp`、`ioutil.TempDir`、`ioutil.TempFile`），应使用 `t.TempDir()` 和参数传递。`e2e` 可以使用 `os.MkdirTemp`，因为它的数据目录需要在 `-e2e.keep` 时保留 | 测试之间互相影响，测试后留下文件 |
+| 禁止真实网络调用：`net` 包的 `Listen*`、`Dial*` 函数，`net.Dialer`、`net.ListenConfig` 类型，`net/http` 的 `ListenAndServe*`、`Get`、`Head`、`Post`、`PostForm`、`DefaultClient`，`httptest` 的 `NewServer`、`NewTLSServer`、`NewUnstartedServer`。例外：`e2e`；`qemu` 的非测试代码（QEMU 的 `-netdev stream` 连接点，见 [architecture.md](architecture.md) §4.3） | 依赖网络；端口冲突；防火墙提示 |
 
 依赖规则的变更需要同时修改本文档和 `archtest`。
 
@@ -241,7 +242,7 @@ Bubble Tea 采用 Elm 架构：`Update(model, msg) → (model, cmd)` 根据消�
 
 `synctest` 要求测试中的阻塞操作可以由测试内部解除（例如通道操作），网络 I/O 和互斥锁不满足这一条件 [4]。gVisor 网络栈内部使用互斥锁和自己的定时器，可能无法在 `synctest` 中运行 [待验证]。如果不能，`netstack` 的测试改为等待具体事件（通过通道），并以 `context` 截止时间作为防止测试卡死的上限；该上限在正常情况下不会触发。
 
-`platform` 包的测试会实际调用 Windows 系统 API（命名管道、Job Object、ACL）。这些调用不涉及网络，耗时很短，测试结束后资源由操作系统回收，因此包含在快速测试中，只在 Windows 上运行。
+`platform` 包的测试会实际调用 Windows 系统 API（命名管道、Job Object、ACL）。这些调用不涉及网络，耗时很短，测试结束后资源由操作系统回收，因此包含在快速测试中，只在 Windows 上运行。测试 Job Object 和脱离终端的进程时，需要启动子进程；这类测试只允许启动测试程序自身（以辅助进程模式重新执行），并且必须保证这些进程在测试结束前退出。
 
 ### 6.4 测试的位置
 
