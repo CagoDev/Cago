@@ -1,0 +1,12 @@
+New virtual machine
+
+> Name    Work 
+          invalid virtual machine name "Work": must start with a lowercase letter
+  CPUs    0
+          CPUs must be between 1 and 128, got 0
+  Memory  4G
+          invalid size "4G": want an integer followed by B, KiB, MiB, GiB or TiB
+  Disk    5GiB
+          disk must be between 10GiB and 16TiB, got 5GiB
+
+tab next • shift+tab previous • enter create • esc cancel

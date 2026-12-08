@@ -1,0 +1,9 @@
+Edit dev
+
+> CPUs    2 
+  Memory  4GiB
+  Disk    20GiB
+
+The disk can only grow. dev is running; changes take effect on its next start.
+
+tab next • shift+tab previous • enter save • esc cancel

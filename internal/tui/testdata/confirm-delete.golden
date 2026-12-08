@@ -1,0 +1,8 @@
+Cago — virtual machines
+
+  NAME  STATE    CPUS  MEMORY  DISK   LAST ERROR
+> dev   running  2     4GiB    20GiB
+  work  stopped  4     8GiB    64GiB  boot timed out
+
+Delete dev and its disk? It is running and will be stopped first.
+y delete • n cancel

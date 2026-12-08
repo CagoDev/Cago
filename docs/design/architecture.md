@@ -386,7 +386,8 @@ disk: 20GiB
 | 用途 | 依赖 | 说明 |
 |---|---|---|
 | 参数解析 | 标准库 | 当前版本只有 `-d` 一个选项，不需要命令行框架 |
-| TUI | `charm.land/bubbletea/v2`、`charm.land/lipgloss/v2`、`charm.land/bubbles/v2`、`github.com/charmbracelet/huh` | Bubble Tea v2 已发布 [已核实] |
+| TUI | `charm.land/bubbletea/v2`、`charm.land/lipgloss/v2`、`charm.land/bubbles/v2` | 表单使用 Bubbles 的文本输入组件，不引入额外的表单库 |
+| 可取消的标准输入 | `github.com/charmbracelet/ultraviolet`（Bubble Tea 的依赖） | 从 TUI 进入虚拟机时，会话结束后通过 `CancelIoEx` 取消对控制台的读取，避免残留的读取吞掉返回 TUI 后的第一次按键。命令行进入虚拟机时进程随会话结束而退出，不需要取消。没有使用 `github.com/muesli/cancelreader`：它在 Windows 上通过重叠 I/O 读取 `CONIN$`，已有读取进行时无法取消；ultraviolet 同步读取标准输入句柄并用 `CancelIoEx` 取消。两者在创建时都会修改控制台模式，因此 TUI 先在自身控制下启动虚拟机，虚拟机运行后才创建读取器并交出终端 |
 | YAML | `github.com/goccy/go-yaml` | `gopkg.in/yaml.v3` 已停止维护 |
 | 日志 | `log/slog` | agent 以 JSON Lines 格式输出日志 |
 | SSH | `golang.org/x/crypto/ssh` | 进入虚拟机、目录挂载、密钥生成 |

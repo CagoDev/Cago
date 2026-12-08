@@ -1,0 +1,14 @@
+Cago — virtual machines
+
+  NAME  STATE    CPUS  MEMORY  DISK   LAST ERROR
+  dev   running  2     4GiB    20GiB
+> work  stopped  4     8GiB    64GiB  boot timed out
+
+Could not start work: the guest did not answer on SSH withi…
+
+Error
+Could not start work: the guest did not answer on SSH within
+5m0s; the console log is in
+C:\Users\me\.cago\vms\work\console.log
+
+enter dismiss
