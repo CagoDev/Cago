@@ -12,7 +12,6 @@ import (
 	"github.com/CagoDev/cago/internal/agent"
 	"github.com/CagoDev/cago/internal/agent/agenttest"
 
-	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/guestssh"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
@@ -220,6 +219,7 @@ func TestStopTimeoutBoundsTheShutdown(t *testing.T) {
 		cfg.StopTimeout = time.Minute
 		h.start(cfg)
 		h.waitState(vm.Running)
+		sub := h.subscribe()
 
 		start := time.Now()
 		if err := h.client.Stop(context.Background()); err != nil {
@@ -227,6 +227,10 @@ func TestStopTimeoutBoundsTheShutdown(t *testing.T) {
 		}
 		if err := h.wait(); err == nil {
 			t.Error("Run = nil, want the error of the shutdown that timed out")
+		}
+		got := stateChanges(collect(sub))
+		if len(got) == 0 || got[len(got)-1].To != vm.Stopped || !strings.Contains(got[len(got)-1].Error, "stop the virtual machine") {
+			t.Errorf("state changes = %+v, want the last one to stopped with the stop error", got)
 		}
 		if d := time.Since(start); d < time.Minute || d > time.Minute+10*time.Second {
 			t.Errorf("Run returned %v after Stop, want about 1m", d)
@@ -330,7 +334,7 @@ func TestGuestEndingDuringBoot(t *testing.T) {
 				}
 				got := stateChanges(collect(sub))
 				if len(got) != 2 || got[0].From != vm.Starting || got[0].To != vm.Stopping ||
-					!strings.Contains(got[0].Error, tc.wantErr) || got[1].To != vm.Stopped {
+					!strings.Contains(got[0].Error, tc.wantErr) || got[1] != (vm.StateChanged{From: vm.Stopping, To: vm.Stopped}) {
 					t.Errorf("state changes = %+v, want starting -> stopping (%q) -> stopped", got, tc.wantErr)
 				}
 			})
@@ -358,35 +362,101 @@ func TestTheFailureIsKeptUntilTheNextStart(t *testing.T) {
 			t.Errorf("state.json after Run = %+v, want stopped with the cloud-init failure", s)
 		}
 
-		// The next start clears it.
-		h2 := *h
-		h2.machine = agenttest.New(agenttest.Config{HostKey: h.keys.host, AuthorizedKey: h.keys.userPub})
-		h2.l = newListener()
-		h2.client = api.NewClient(h2.l.dial)
-		h2.startGated()
-		if s := h2.loadState(); s.State != vm.Starting || s.Error != "" {
-			t.Errorf("state.json of the next start = %+v, want starting without an error", s)
+	})
+}
+
+func TestStopAfterTheBootFailedKeepsTheFailure(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(c *agenttest.Config) { c.CloudInitDelay = time.Hour })
+		f := h.startFreezing()
+		synctest.Wait() // the agent waits for cloud-init
+		sub := h.subscribe()
+		f.drop()        // the connection breaks; the machine keeps running
+		synctest.Wait() // the agent waits to see whether the machine exits
+
+		if err := h.client.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		err := h.wait()
+		if err == nil || !strings.Contains(err.Error(), "cloud-init") {
+			t.Errorf("Run = %v, want the boot failure", err)
+		}
+		if s := h.loadState(); s.State != vm.Stopped || !strings.Contains(s.Error, "cloud-init") {
+			t.Errorf("state.json = %+v, want stopped with the boot failure", s)
+		}
+		got := stateChanges(collect(sub))
+		if len(got) == 0 || got[len(got)-1].To != vm.Stopped || !strings.Contains(got[len(got)-1].Error, "cloud-init") {
+			t.Errorf("state changes = %+v, want the last one to stopped with the boot failure", got)
 		}
 	})
 }
 
-func TestAStopThatTimesOutIsRecorded(t *testing.T) {
+func TestStuckMountDoesNotKeepTheGuestRunning(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		h := newHarness(t, func(c *agenttest.Config) { c.ShutdownDelay = time.Hour })
-		cfg := h.config()
+		h := newHarness(t, nil)
+		var gate mountGate // ignores the context: stuck until the test ends
+		held := t.TempDir()
+		release := gate.hold(held)
+		defer release()
+		cfg := withMountGate(h.config(), &gate)
 		cfg.StopTimeout = time.Minute
 		h.start(cfg)
 		h.waitState(vm.Running)
+		go func() { _, _ = h.client.EnsureMount(context.Background(), held) }()
+		synctest.Wait()
+
+		start := time.Now()
 		if err := h.client.Stop(context.Background()); err != nil {
 			t.Fatalf("Stop: %v", err)
 		}
-		if err := h.wait(); err == nil {
-			t.Error("Run = nil, want the stop error")
+		_ = h.wait()
+		if d := time.Since(start); d > time.Minute+10*time.Second {
+			t.Errorf("Run returned %v after Stop, want at most the stop timeout and the server's grace", d)
 		}
-		if s := h.loadState(); s.State != vm.Stopped || !strings.Contains(s.Error, "stop") {
-			t.Errorf("state.json = %+v, want stopped with the stop error", s)
+		select {
+		case <-h.machine.Done():
+		default:
+			t.Error("the machine still runs after Run returned")
 		}
-		<-h.machine.Done() // the stand-in's shutdown goes on
+	})
+}
+
+func TestStateFileKeepsTheAgentUntilItHasLetGo(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(c *agenttest.Config) { c.ShutdownDelay = 30 * time.Second })
+		h.boot()
+		if err := h.client.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		synctest.Wait() // the machine takes 30 s to shut down
+		if got, want := h.loadState(), (store.State{State: vm.Stopping, PID: agentPID}); got != want {
+			t.Errorf("state.json while stopping = %+v, want %+v", got, want)
+		}
+		if err := h.wait(); err != nil {
+			t.Errorf("Run = %v, want nil", err)
+		}
+		if got, want := h.loadState(), (store.State{State: vm.Stopped}); got != want {
+			t.Errorf("state.json after Run = %+v, want %+v", got, want)
+		}
+	})
+}
+
+func TestTheNextStartClearsTheRecordedFailure(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		if err := h.store.SaveState(h.name, store.State{State: vm.Stopped, Error: "an earlier failure"}); err != nil {
+			t.Fatal(err)
+		}
+		h.startGated()
+		if got, want := h.loadState(), (store.State{State: vm.Starting, PID: agentPID}); got != want {
+			t.Errorf("state.json once started = %+v, want %+v", got, want)
+		}
+		if s, err := h.client.Status(context.Background()); err != nil || s.Error != "" {
+			t.Errorf("Status once started = %+v, %v; want no error", s, err)
+		}
 	})
 }

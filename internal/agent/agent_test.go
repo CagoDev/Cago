@@ -92,9 +92,13 @@ func TestHostKeyMismatchFailsWithoutRetry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		other := newKeys(t)
 		h := newHarness(t, func(c *agenttest.Config) { c.HostKey = other.host })
+		start := time.Now()
 		dials := h.startCounting()
 
 		err := h.wait()
+		if d := time.Since(start); d >= time.Second {
+			t.Errorf("Run returned after %v, want at once", d)
+		}
 		if !errors.Is(err, guestssh.ErrHostKeyMismatch) {
 			t.Fatalf("Run = %v, want an error wrapping guestssh.ErrHostKeyMismatch", err)
 		}
@@ -132,8 +136,8 @@ func TestBootFailsWhenSSHIsNotReadyInTime(t *testing.T) {
 		if err := h.wait(); err == nil {
 			t.Fatal("Run = nil, want the boot error")
 		}
-		if d := time.Since(start); d < 3*time.Minute || d > 4*time.Minute {
-			t.Errorf("Run returned after %v, want about 3m", d)
+		if d := time.Since(start); d < 3*time.Minute || d >= 3*time.Minute+time.Second {
+			t.Errorf("Run returned after %v, want 3m", d)
 		}
 		var failed *vm.StateChanged
 		for _, ev := range collect(sub) {
@@ -156,9 +160,13 @@ func TestCloudInitFailureFailsTheBoot(t *testing.T) {
 		h := newHarness(t, func(c *agenttest.Config) { c.CloudInitResult = agenttest.CloudInitError })
 		release := h.startGated()
 		sub := h.subscribe()
+		start := time.Now()
 		release()
 
 		err := h.wait()
+		if d := time.Since(start); d >= time.Second {
+			t.Errorf("Run returned after %v, want at once", d)
+		}
 		if err == nil || !strings.Contains(err.Error(), "cloud-init") {
 			t.Fatalf("Run = %v, want an error about cloud-init", err)
 		}

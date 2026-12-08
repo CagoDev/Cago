@@ -2,9 +2,11 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/mount"
 	"github.com/CagoDev/cago/internal/vm"
 )
@@ -25,36 +27,57 @@ func (a *agent) EnsureMount(ctx context.Context, hostDir string) (string, error)
 	// A request that waited for the mount of an enclosing directory tries
 	// once more on its own if that mount fails.
 	for attempt := 0; ; attempt++ {
-		guestDir, call, own, err := a.findOrStartMount(hostDir)
+		guestDir, call, root, err := a.findOrStartMount(hostDir)
 		if err != nil {
 			return "", fmt.Errorf("mount %s: %w", hostDir, err)
 		}
-		if call == nil {
-			return guestDir, nil
+		if call != nil {
+			select {
+			case <-call.done:
+			case <-ctx.Done():
+				// The mount goes on for the other requests and later ones.
+				return "", ctx.Err()
+			}
+			err = call.err
 		}
-		select {
-		case <-call.done:
-		case <-ctx.Done():
-			// The mount goes on for the other requests and later ones.
-			return "", ctx.Err()
+		if err != nil {
+			// The directory may be reachable through a mount that started
+			// meanwhile, for example one of an enclosing directory, which
+			// is also why the mount inside it failed.
+			if dir, ok := a.activeMount(hostDir); ok {
+				guestDir, err = dir, nil
+			}
 		}
-		if call.err == nil {
-			return guestDir, nil
-		}
-		// The directory may be reachable through a mount that started
-		// meanwhile, for example one of an enclosing directory, which is
-		// also why the mount inside it failed.
-		if guestDir, ok := a.activeMount(hostDir); ok {
-			return guestDir, nil
-		}
-		if own || attempt > 0 {
-			err := call.err
-			if runErr := a.checkRunning(); runErr != nil {
-				err = fmt.Errorf("%w: %w", runErr, err)
+		if runErr := a.checkRunning(); runErr != nil {
+			// Teardown has begun: whatever the mount did, it is over.
+			if err == nil || !errors.Is(err, api.ErrNotRunning) {
+				err = joinRunErr(runErr, err)
 			}
 			return "", fmt.Errorf("mount %s: %w", hostDir, err)
 		}
+		if err == nil {
+			return guestDir, nil
+		}
+		if attempt > 0 || sameDir(root, hostDir) {
+			return "", fmt.Errorf("mount %s: %w", hostDir, err)
+		}
 	}
+}
+
+// joinRunErr adds err, if not nil, to runErr, which wraps api.ErrNotRunning.
+func joinRunErr(runErr, err error) error {
+	if err == nil {
+		return runErr
+	}
+	return fmt.Errorf("%w: %w", runErr, err)
+}
+
+// sameDir reports whether the host paths a and b name the same directory,
+// as far as mounts are concerned: each contains the other.
+func sameDir(a, b string) bool {
+	_, _, ab := vm.ContainingMount([]string{a}, b)
+	_, _, ba := vm.ContainingMount([]string{b}, a)
+	return ab && ba
 }
 
 // activeMount returns the guest path of hostDir if a mount that has not
@@ -82,24 +105,24 @@ func (a *agent) activeRootsLocked() []string {
 }
 
 // findOrStartMount returns the guest path of hostDir and, if that is not
-// mounted yet, the call that is mounting it, starting one if needed; own
-// reports whether it started that call.
-func (a *agent) findOrStartMount(hostDir string) (guestDir string, call *mountCall, own bool, err error) {
+// mounted yet, the call that is mounting it, starting one if needed, and the
+// host directory that call mounts.
+func (a *agent) findOrStartMount(hostDir string) (guestDir string, call *mountCall, root string, err error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := a.checkRunningLocked(); err != nil {
-		return "", nil, false, err
+		return "", nil, "", err
 	}
 	roots := a.activeRootsLocked()
 	for root := range a.pending {
 		roots = append(roots, root)
 	}
 	if root, guestDir, ok := vm.ContainingMount(roots, hostDir); ok {
-		return guestDir, a.pending[root], false, nil
+		return guestDir, a.pending[root], root, nil
 	}
 	guestDir, err = vm.GuestPath(hostDir)
 	if err != nil {
-		return "", nil, false, err
+		return "", nil, "", err
 	}
 	call = &mountCall{done: make(chan struct{})}
 	a.pending[hostDir] = call
@@ -111,7 +134,37 @@ func (a *agent) findOrStartMount(hostDir string) (guestDir string, call *mountCa
 		defer a.mounting.Done()
 		a.mount(call, hostDir, guestDir)
 	}()
-	return guestDir, call, true, nil
+	return guestDir, call, hostDir, nil
+}
+
+// abandonStart gives up a mount start that has run out of time and whose
+// context has been cancelled; wait waits until the start has returned and
+// what it started has ended. A start blocked on a connection that no longer
+// answers does not notice the cancellation, nor does one stuck for another
+// reason; closing the connection is then all that is left. Either way, the
+// start is waited for in the background, so that the requests for its
+// directory get their answer now.
+func (a *agent) abandonStart(c *guestConn, wait func()) {
+	returned := make(chan struct{})
+	// The caller is a mount goroutine, so mounting is above zero: Add does
+	// not race with teardown's Wait.
+	a.mounting.Add(1)
+	go func() {
+		defer a.mounting.Done()
+		wait()
+		close(returned)
+	}()
+	if !a.alive(c) {
+		a.dropClient(c)
+		return
+	}
+	grace := time.NewTimer(probeTimeout)
+	defer grace.Stop()
+	select {
+	case <-returned:
+	case <-grace.C:
+		a.dropClient(c)
+	}
 }
 
 // mountStartTimeout bounds the start of one mount, so that a start that
@@ -191,16 +244,22 @@ func (a *agent) tryMount(client *guestConn, hostDir, guestDir string) (*mount.Mo
 	var r result
 	select {
 	case r = <-started:
+	case <-a.mountCtx.Done():
+		// Teardown: the start ends with its context, unless it is stuck.
+		cancel()
+		a.abandonStart(client, func() {
+			if r := <-started; r.err == nil {
+				<-r.m.Done()
+			}
+		})
+		r = result{err: a.mountCtx.Err()}
 	case <-timer.C:
 		cancel()
-		// A start blocked on a connection that no longer answers does not
-		// notice the cancellation; closing the connection ends it.
-		if !a.alive(client) {
-			a.dropClient(client)
-		}
-		if r = <-started; r.err == nil {
-			<-r.m.Done()
-		}
+		a.abandonStart(client, func() {
+			if r := <-started; r.err == nil {
+				<-r.m.Done() // ends, since its context is cancelled
+			}
+		})
 		r = result{err: fmt.Errorf("the mount was not ready within %v", mountStartTimeout)}
 	}
 	if r.err != nil {

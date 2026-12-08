@@ -12,9 +12,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/CagoDev/cago/internal/agent"
 	"github.com/CagoDev/cago/internal/agent/agenttest"
 	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -235,7 +237,7 @@ func TestNoNewWorkWhileTearingDownAfterPowerOff(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t, func(c *agenttest.Config) { c.ShutdownDelay = 10 * time.Second })
-		var gate mountGate // ignores the context: teardown waits for it
+		var gate mountGate // ignores the context: teardown waits for it, up to half the stop timeout
 		held := t.TempDir()
 		release := gate.hold(held)
 		h.start(withMountGate(h.config(), &gate))
@@ -254,6 +256,10 @@ func TestNoNewWorkWhileTearingDownAfterPowerOff(t *testing.T) {
 		if s, err := h.client.Status(context.Background()); err != nil || s.State != vm.Stopped {
 			t.Errorf("Status during teardown = %+v, %v; want stopped", s, err)
 		}
+		// The agent still holds the virtual machine: state.json says so.
+		if s := h.loadState(); s.State == vm.Stopped || s.PID != agentPID {
+			t.Errorf("state.json during teardown = %+v, want the state before, with the agent's PID", s)
+		}
 		if _, err := h.client.EnsureMount(context.Background(), t.TempDir()); !errors.Is(err, api.ErrNotRunning) {
 			t.Errorf("EnsureMount during teardown = %v, want ErrNotRunning", err)
 		}
@@ -269,6 +275,9 @@ func TestNoNewWorkWhileTearingDownAfterPowerOff(t *testing.T) {
 		}
 		if err := h.wait(); err != nil {
 			t.Errorf("Run = %v, want nil", err)
+		}
+		if got, want := h.loadState(), (store.State{State: vm.Stopped}); got != want {
+			t.Errorf("state.json after Run = %+v, want %+v", got, want)
 		}
 	})
 }
@@ -420,6 +429,8 @@ func TestVMEndingWhileAMountIsPending(t *testing.T) {
 				tc.end(h)
 				if err := <-result; !errors.Is(err, api.ErrNotRunning) {
 					t.Errorf("pending EnsureMount = %v, want ErrNotRunning", err)
+				} else if n := strings.Count(err.Error(), api.ErrNotRunning.Error()); n != 1 {
+					t.Errorf("pending EnsureMount = %v, which says %d times that the VM is not running", err, n)
 				}
 				if err := h.wait(); !errors.Is(err, tc.wantErr) || (tc.wantErr == nil) != (err == nil) {
 					t.Errorf("Run = %v, want %v", err, tc.wantErr)
@@ -473,6 +484,146 @@ func TestMountOnAHungConnectionIsRetriedOnAFreshOne(t *testing.T) {
 		}
 		if mounts := h.machine.Mounts(); !slices.Equal(mounts, []string{guestDir}) {
 			t.Errorf("guest mounts = %q, want [%q]", mounts, guestDir)
+		}
+	})
+}
+
+func TestRequestsForTheSameDirectoryShareOneFailedAttempt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		starter := &failingStarter{err: errors.New("sshfs exploded"), release: make(chan struct{})}
+		cfg := h.config()
+		agent.SetMountStarter(&cfg, starter.start)
+		h.start(cfg)
+		h.waitState(vm.Running)
+		hostDir := t.TempDir()
+
+		dirs := []string{hostDir, hostDir, strings.ToUpper(hostDir), hostDir + `\`}
+		errs := make([]error, len(dirs))
+		var wg sync.WaitGroup
+		for i, dir := range dirs {
+			wg.Go(func() { _, errs[i] = h.client.EnsureMount(context.Background(), dir) })
+			synctest.Wait()
+		}
+		close(starter.release)
+		wg.Wait()
+
+		for i, err := range errs {
+			if err == nil || !strings.Contains(err.Error(), "sshfs exploded") {
+				t.Errorf("EnsureMount(%q) = %v, want the failure", dirs[i], err)
+			}
+		}
+		if n := starter.calls.Load(); n != 1 {
+			t.Errorf("mount started %d times, want 1", n)
+		}
+	})
+}
+
+func TestMountThatSucceedsAfterTeardownBeganIsNotReported(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, func(c *agenttest.Config) { c.ShutdownDelay = 10 * time.Second })
+		gate := mountGate{after: true}
+		hostDir := t.TempDir()
+		release := gate.hold(hostDir)
+		h.start(withMountGate(h.config(), &gate))
+		h.waitState(vm.Running)
+		result := make(chan error, 1)
+		go func() {
+			_, err := h.client.EnsureMount(context.Background(), hostDir)
+			result <- err
+		}()
+		synctest.Wait() // mounted, but the start has not returned
+
+		if err := h.client.Stop(context.Background()); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		synctest.Wait() // teardown waits for the mount start
+		release()
+		if err := <-result; !errors.Is(err, api.ErrNotRunning) {
+			t.Errorf("EnsureMount = %v, want ErrNotRunning", err)
+		} else if n := strings.Count(err.Error(), api.ErrNotRunning.Error()); n != 1 {
+			t.Errorf("EnsureMount = %v, which says %d times that the VM is not running", err, n)
+		}
+		if err := h.wait(); err != nil {
+			t.Errorf("Run = %v, want nil", err)
+		}
+	})
+}
+
+func TestMountStartThatIgnoresCancellationIsAbandoned(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		var gate mountGate // ignores the context
+		held := t.TempDir()
+		release := gate.hold(held)
+		defer release()
+		h.start(withMountGate(h.config(), &gate))
+		h.waitState(vm.Running)
+
+		start := time.Now()
+		if _, err := h.client.EnsureMount(context.Background(), held); err == nil {
+			t.Fatal("EnsureMount of a hung start succeeded")
+		}
+		if d := time.Since(start); d > 2*time.Minute {
+			t.Errorf("EnsureMount failed after %v, want a bounded wait", d)
+		}
+		guestDir, err := h.client.EnsureMount(context.Background(), t.TempDir())
+		if err != nil {
+			t.Fatalf("EnsureMount of another directory: %v", err)
+		}
+		if mounts := h.machine.Mounts(); !slices.Equal(mounts, []string{guestDir}) {
+			t.Errorf("guest mounts = %q, want [%q]", mounts, guestDir)
+		}
+	})
+}
+
+func TestNestedMountsCanBothBeMounted(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		h.boot()
+		outer := t.TempDir()
+		inner := filepath.Join(outer, "p")
+		if err := os.Mkdir(inner, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		wantInner, _ := vm.GuestPath(inner)
+		wantOuter, _ := vm.GuestPath(outer)
+
+		// The inner directory first: the outer one is not inside it, so it
+		// is mounted as well.
+		for _, tc := range []struct{ dir, want string }{{inner, wantInner}, {outer, wantOuter}} {
+			if got, err := h.client.EnsureMount(context.Background(), tc.dir); err != nil || got != tc.want {
+				t.Errorf("EnsureMount(%q) = %q, %v; want %q", tc.dir, got, err, tc.want)
+			}
+		}
+		if n := sshfsSessions(h); n != 2 {
+			t.Errorf("sshfs ran %d times, want 2", n)
+		}
+		if got := h.machine.Mounts(); !slices.Equal(got, []string{wantOuter, wantInner}) {
+			t.Errorf("guest mounts = %q, want [%q %q]", got, wantOuter, wantInner)
+		}
+	})
+}
+
+func TestAKeepaliveRefusedByTheGuestCountsAsAnAnswer(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil) // the stand-in refuses keepalive requests
+		h.boot()
+		guestDir, err := h.client.EnsureMount(context.Background(), t.TempDir())
+		if err != nil {
+			t.Fatalf("EnsureMount: %v", err)
+		}
+		<-time.After(10 * time.Minute)
+		if got := h.machine.Mounts(); !slices.Equal(got, []string{guestDir}) {
+			t.Errorf("guest mounts after 10 minutes = %q, want [%q]: the connection was kept", got, guestDir)
+		}
+		if n := sshfsSessions(h); n != 1 {
+			t.Errorf("sshfs ran %d times, want 1", n)
 		}
 	})
 }

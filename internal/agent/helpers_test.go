@@ -263,6 +263,9 @@ type mountGate struct {
 	// honourCtx makes a held start give up when its context ends, as
 	// mount.Start does; otherwise it waits for the release regardless.
 	honourCtx bool
+	// after makes a held start hold after mount.Start has returned instead
+	// of before: the mount is made, but the agent learns it only later.
+	after bool
 }
 
 // hold makes the starts of mounts of hostDir wait until the returned
@@ -282,6 +285,11 @@ func (g *mountGate) start(ctx context.Context, client *ssh.Client, hostDir, gues
 	g.mu.Lock()
 	ch := g.gates[hostDir]
 	g.mu.Unlock()
+	if ch != nil && g.after {
+		m, err := mount.Start(ctx, client, hostDir, guestDir)
+		<-ch
+		return m, err
+	}
 	if ch != nil {
 		if g.honourCtx {
 			select {
@@ -373,4 +381,32 @@ func (c *freezableConn) Close() error {
 	c.cond.Broadcast()
 	c.mu.Unlock()
 	return c.Conn.Close()
+}
+
+// drop closes the connections made so far, on the agent's side, as a
+// connection that breaks does.
+func (f *freezingMachine) drop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, c := range f.conns {
+		c.Close()
+	}
+}
+
+// failingStarter is a mount start that counts its calls and fails with err
+// once released.
+type failingStarter struct {
+	err     error
+	release chan struct{}
+	calls   atomic.Int32
+}
+
+func (f *failingStarter) start(ctx context.Context, _ *ssh.Client, _, _ string) (*mount.Mount, error) {
+	f.calls.Add(1)
+	select {
+	case <-f.release:
+		return nil, f.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }

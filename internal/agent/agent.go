@@ -52,7 +52,8 @@ type Config struct {
 	// reachable; the first boot installs packages. Zero means
 	// DefaultCloudInitTimeout.
 	CloudInitTimeout time.Duration
-	// StopTimeout bounds the shutdown of the machine. If it has not exited
+	// StopTimeout bounds stopping: first the mounts, which get at most half
+	// of it, then the shutdown of the machine. If the machine has not exited
 	// by then, Run gives up waiting and returns an error; the caller ends
 	// the machine with the agent process (in production, through the job
 	// object that QEMU belongs to). Zero means DefaultStopTimeout.
@@ -150,11 +151,15 @@ type agent struct {
 
 	mu          sync.Mutex
 	tearingDown bool // see beginTeardown
+	final       bool // Run has let go of the virtual machine; see Run
 	state       vm.State
 	// lastErr describes why the virtual machine failed. It is kept until the
 	// next start, also once the virtual machine has stopped.
 	lastErr string
-	ssh     *guestConn // the agent's own connection to the guest, or nil
+	// unreported is the part of lastErr that no state change has carried
+	// yet; the final one does.
+	unreported string
+	ssh        *guestConn // the agent's own connection to the guest, or nil
 	// mounts are the active mounts by host directory, as first requested.
 	mounts map[string]*mount.Mount
 	// pending are the mounts being started, by host directory.
@@ -209,20 +214,9 @@ func Run(ctx context.Context, cfg Config) error {
 		defer close(served)
 		_ = srv.Serve(cfg.Listener)
 	}()
-	defer func() {
-		// The final state has been published: end the event streams, let
-		// requests in flight finish and stop serving.
-		a.hub.close()
-		ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
-		defer cancel()
-		if err := srv.Shutdown(ctx); err != nil {
-			_ = srv.Close()
-		}
-		<-served
-	}()
 
 	// Cancelling ctx requests a stop, like a client does.
-	defer context.AfterFunc(ctx, func() { _ = a.Stop(context.Background()) })()
+	stopOnCancel := context.AfterFunc(ctx, func() { _ = a.Stop(context.Background()) })
 
 	result := a.run()
 	if err := a.teardown(); err != nil {
@@ -231,9 +225,39 @@ func Run(ctx context.Context, cfg Config) error {
 			result = err
 		}
 	}
+	stopOnCancel()
+
+	// The order of the end matters to clients:
+	//  1. The final state change reaches the watchers; state.json still
+	//     names this agent, which holds the virtual machine.
+	//  2. The event streams end and the server stops, after requests in
+	//     flight have had a moment to finish.
+	//  3. state.json records the stopped virtual machine, without an agent.
+	//  4. The lock is released (by the deferred unlock), so another agent
+	//     may start. Recording the state after the release instead could
+	//     overwrite the state of an agent that has started meanwhile.
 	a.apply(vm.Exited())
+	a.hub.close()
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		_ = srv.Close()
+	}
+	<-served
+	a.mu.Lock()
+	a.final = true
+	a.saveStateLocked()
+	a.mu.Unlock()
 	return result
 }
+
+// connLostError is a boot failure that may mean that the machine is
+// exiting: the connection to the guest dropped, or cloud-init was killed, as
+// programs are when the guest shuts down.
+type connLostError struct{ err error }
+
+func (e *connLostError) Error() string { return e.err.Error() }
+func (e *connLostError) Unwrap() error { return e.err }
 
 // exitGrace is how long a failed boot waits for the machine to report that it
 // exited, which would explain the failure.
@@ -274,15 +298,19 @@ func (a *agent) run() error {
 		case <-a.stopCtx.Done():
 		case <-m.Done():
 		}
-	} else if a.stopCtx.Err() == nil {
-		// A boot that fails because its connection dropped often means that
-		// the machine is going down; its exit then explains the failure
-		// better than the connection error does.
+	} else if lost := (*connLostError)(nil); errors.As(err, &lost) && a.stopCtx.Err() == nil {
+		// A boot whose connection dropped often means that the machine is
+		// going down; its exit then explains the failure better than the
+		// connection error does. Until then, the boot has failed, also if
+		// a stop comes meanwhile.
+		a.recordError(err)
 		exit := time.NewTimer(exitGrace)
 		select {
 		case <-m.Done():
 		case <-exit.C:
 		case <-a.stopCtx.Done():
+			exit.Stop()
+			return err
 		}
 		exit.Stop()
 	}
@@ -320,7 +348,11 @@ func (a *agent) beginTeardown() {
 
 // teardown stops everything that uses the machine, then the machine, and
 // returns an error if the machine did not exit within Config.StopTimeout.
+// The mounts get at most half of that time to end: a mount stuck, for
+// example, in a host file operation must not keep the guest running.
 func (a *agent) teardown() error {
+	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.StopTimeout)
+	defer cancel()
 	// Closing the connection right away also ends mounts whose sessions
 	// would otherwise wait for a guest that no longer answers.
 	a.stopMounting()
@@ -331,15 +363,32 @@ func (a *agent) teardown() error {
 	if client != nil {
 		client.Close()
 	}
-	a.mounting.Wait()
+	if !waitTimeout(&a.mounting, a.cfg.StopTimeout/2) {
+		a.log.Warn("mounts did not end in time; stopping the virtual machine anyway")
+	}
 	a.watching.Wait()
-	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.StopTimeout)
-	defer cancel()
 	if err := a.cfg.Machine.Stop(ctx); err != nil {
 		a.log.Error("stop the virtual machine", "err", err)
 		return fmt.Errorf("stop the virtual machine: %w", err)
 	}
 	return nil
+}
+
+// waitTimeout waits for wg, at most d, and reports whether it is done.
+func waitTimeout(wg *sync.WaitGroup, d time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
 }
 
 // lock takes the lock that allows one agent per virtual machine:
@@ -383,6 +432,8 @@ func (a *agent) waitCloudInit(ctx context.Context, client *guestssh.Client) erro
 	var out tailBuffer
 	status, err := client.Exec(ctx, "cloud-init status --wait", guestssh.Options{Stdout: &out, Stderr: &out})
 	switch {
+	case err != nil && ctx.Err() == nil:
+		return &connLostError{fmt.Errorf("wait for cloud-init: %w", err)}
 	case err != nil:
 		return fmt.Errorf("wait for cloud-init: %w", err)
 	case status.Code == 0:
@@ -390,6 +441,9 @@ func (a *agent) waitCloudInit(ctx context.Context, client *guestssh.Client) erro
 	case status.Code == 2:
 		a.log.Warn("cloud-init finished with recoverable errors", "output", out.String())
 		return nil
+	case status.Signal != "" || status.Code > 128:
+		// Killed, as programs are when the guest shuts down.
+		return &connLostError{fmt.Errorf("cloud-init was killed (exit status %d): %s", status.Code, out.String())}
 	}
 	return fmt.Errorf("cloud-init failed with exit status %d: %s", status.Code, out.String())
 }
@@ -465,9 +519,20 @@ func (a *agent) applyLocked(in vm.Input) {
 	if next == vm.Starting {
 		a.lastErr = ""
 	}
-	for _, ev := range events {
+	for i, ev := range events {
 		if sc, ok := ev.(vm.StateChanged); ok {
+			if next == vm.Stopped {
+				// Errors without a state change of their own, such as one
+				// while stopping, are reported with the final state.
+				if sc.Error == "" {
+					sc.Error = a.unreported
+					events[i] = sc
+				}
+				a.unreported = ""
+			}
 			if sc.Error != "" {
+				// It replaces what was recorded before.
+				a.unreported = ""
 				a.lastErr = sc.Error
 			}
 			if sc.Error != "" {
@@ -491,13 +556,22 @@ func (a *agent) recordError(err error) {
 	} else {
 		a.lastErr += "; " + err.Error()
 	}
+	if a.unreported == "" {
+		a.unreported = err.Error()
+	} else {
+		a.unreported += "; " + err.Error()
+	}
 	a.saveStateLocked()
 }
 
 // saveStateLocked records the current state in the store. a.mu must be
 // held.
 func (a *agent) saveStateLocked() {
-	// A stopped virtual machine has no agent: this one is about to exit.
+	// A stopped virtual machine has no agent. Until it has let go of the
+	// virtual machine, this agent records the state before (see Run).
+	if a.state == vm.Stopped && !a.final {
+		return
+	}
 	pid := a.cfg.PID
 	if a.state == vm.Stopped {
 		pid = 0
