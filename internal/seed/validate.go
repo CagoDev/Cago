@@ -1,6 +1,7 @@
 package seed
 
 import (
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net"
@@ -23,6 +24,9 @@ func (cfg Config) validate() error {
 	}
 	if err := validateMAC(cfg.MACAddress); err != nil {
 		return fmt.Errorf("MACAddress %q: %w", cfg.MACAddress, err)
+	}
+	if err := validateHostKey(cfg.HostKey); err != nil {
+		return fmt.Errorf("HostKey: %w", err)
 	}
 	if cfg.AuthorizedKey == nil {
 		return errors.New("AuthorizedKey: is nil")
@@ -67,6 +71,20 @@ func validateInstanceID(id string) error {
 	}
 	if id[0] == '.' {
 		return errors.New("must not start with '.'")
+	}
+	return nil
+}
+
+// validateHostKey checks that key is a complete ed25519 private key whose
+// public half matches its seed, so that the key pair written to the guest is
+// consistent.
+func validateHostKey(key ed25519.PrivateKey) error {
+	if len(key) != ed25519.PrivateKeySize {
+		return fmt.Errorf("is %d bytes long, want an ed25519 private key of %d bytes", len(key), ed25519.PrivateKeySize)
+	}
+	want := ed25519.NewKeyFromSeed(key.Seed())
+	if !want.Equal(key) {
+		return errors.New("public half does not match the private seed")
 	}
 	return nil
 }

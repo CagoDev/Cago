@@ -396,7 +396,7 @@ disk: 20GiB
 | 网络栈 | `github.com/containers/gvisor-tap-vsock`（Apache-2.0）、`gvisor.dev/gvisor`（Apache-2.0） | 使用 `virtualnetwork` 包 |
 | SFTP | `github.com/pkg/sftp`（BSD-2-Clause） | 使用 request server |
 | QMP | 自行实现 | 协议简单，自行实现便于控制连接方式；备选 `github.com/digitalocean/go-qemu/qmp` |
-| ISO9660 | 自行实现（`seed` 包内）；`github.com/kdomanski/iso9660` 仅在测试中用于读回镜像 | 生成 cloud-init 数据盘。自行实现可以完全在内存中生成镜像，不创建临时文件，输出也是确定的 |
+| ISO9660 | 自行实现（`seed` 包内）；`github.com/kdomanski/iso9660` 仅在测试中用于读回镜像 | 生成 cloud-init 数据盘。自行实现可以完全在内存中生成镜像，不创建临时文件 |
 | 发布 | GoReleaser | |
 
 外部程序：随 Cago 分发的 QEMU（`qemu-system-x86_64.exe`、`qemu-img.exe`）。

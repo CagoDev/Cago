@@ -2,10 +2,13 @@ package seed_test
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/binary"
 	"io"
 	"maps"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -35,7 +38,26 @@ func validConfig() seed.Config {
 		Hostname:      "work",
 		MACAddress:    net.HardwareAddr{0x52, 0x54, 0x00, 0x12, 0x34, 0x56},
 		AuthorizedKey: key,
+		HostKey:       testHostKey(),
 	}
+}
+
+// testHostKey returns a fixed ed25519 private key for the guest.
+func testHostKey() ed25519.PrivateKey {
+	return ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x42}, ed25519.SeedSize))
+}
+
+// ed25519AuthorizedKeyLine returns the authorized_keys line, without a
+// comment, of the ed25519 public key pub, built from the key's wire format
+// (RFC 8709 §4): the string "ssh-ed25519" and the 32-byte key, each preceded
+// by its length as a big-endian uint32.
+func ed25519AuthorizedKeyLine(pub ed25519.PublicKey) string {
+	var blob []byte
+	blob = binary.BigEndian.AppendUint32(blob, uint32(len("ssh-ed25519")))
+	blob = append(blob, "ssh-ed25519"...)
+	blob = binary.BigEndian.AppendUint32(blob, uint32(len(pub)))
+	blob = append(blob, pub...)
+	return "ssh-ed25519 " + base64.StdEncoding.EncodeToString(blob)
 }
 
 // readISO parses an ISO image and returns its volume label and the contents
@@ -217,7 +239,7 @@ func TestBuildUserDataContainsNothingElse(t *testing.T) {
 		keys = append(keys, k)
 	}
 	slices.Sort(keys)
-	want := []string{"package_update", "packages", "ssh_pwauth", "users"}
+	want := []string{"package_update", "packages", "ssh_deletekeys", "ssh_genkeytypes", "ssh_keys", "ssh_pwauth", "users"}
 	if !slices.Equal(keys, want) {
 		t.Errorf("user-data top-level keys = %q, want %q", keys, want)
 	}
@@ -269,6 +291,12 @@ func TestBuildRejectsInvalidConfig(t *testing.T) {
 		{"nil key", "AuthorizedKey", func(c *seed.Config) { c.AuthorizedKey = nil }},
 		{"certificate instead of key", "AuthorizedKey", func(c *seed.Config) {
 			c.AuthorizedKey = &ssh.Certificate{Key: c.AuthorizedKey, CertType: ssh.UserCert}
+		}},
+		{"nil host key", "HostKey", func(c *seed.Config) { c.HostKey = nil }},
+		{"host key of wrong length", "HostKey", func(c *seed.Config) { c.HostKey = c.HostKey[:ed25519.SeedSize] }},
+		{"host key with mismatched public half", "HostKey", func(c *seed.Config) {
+			other := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x24}, ed25519.SeedSize))
+			c.HostKey = append(slices.Clone(c.HostKey[:ed25519.SeedSize]), other[ed25519.SeedSize:]...)
 		}},
 		{"nil MAC", "MACAddress", func(c *seed.Config) { c.MACAddress = nil }},
 		{"EUI-64 MAC", "MACAddress", func(c *seed.Config) {
@@ -404,6 +432,11 @@ func TestBuildQuotesMACAddress(t *testing.T) {
 	}
 }
 
+// TestBuildIsDeterministic checks that the same Config yields the same image,
+// so that nothing such as the current time leaks into it. The one exception
+// is the host private key: the OpenSSH key format includes a random 32-bit
+// check value, so its PEM text differs between calls while encoding the same
+// key.
 func TestBuildIsDeterministic(t *testing.T) {
 	t.Parallel()
 	first, err := seed.Build(validConfig())
@@ -414,8 +447,35 @@ func TestBuildIsDeterministic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Build: %v", err)
 	}
-	if !bytes.Equal(first, second) {
-		t.Error("two Build calls with the same Config returned different images")
+	if len(first) != len(second) {
+		t.Fatalf("image lengths differ: %d and %d", len(first), len(second))
+	}
+	// Everything up to the end of the root directory: system area, volume
+	// descriptors with their dates, path tables and directory records.
+	end := (int(pvdRootExtent(t, first)) + 1) * sectorSize
+	if !bytes.Equal(first[:end], second[:end]) {
+		t.Error("volume structures of two images built from the same Config differ")
+	}
+
+	_, a := readISO(t, first)
+	_, b := readISO(t, second)
+	for _, name := range []string{"meta-data", "network-config"} {
+		if !bytes.Equal(a[name], b[name]) {
+			t.Errorf("%s differs between two images built from the same Config", name)
+		}
+	}
+	withoutPrivateKey := func(files map[string][]byte) map[string]any {
+		var doc map[string]any
+		parseUserData(t, files, &doc)
+		keys, ok := doc["ssh_keys"].(map[string]any)
+		if !ok {
+			t.Fatalf("user-data has no ssh_keys map")
+		}
+		delete(keys, "ed25519_private")
+		return doc
+	}
+	if !reflect.DeepEqual(withoutPrivateKey(a), withoutPrivateKey(b)) {
+		t.Error("user-data, apart from the host private key, differs between two images built from the same Config")
 	}
 }
 
@@ -586,5 +646,66 @@ func TestBuildWritesVolumeStructureLinuxRequires(t *testing.T) {
 			continue
 		}
 		checkRootDirRecord(t, r.what+" record", r.rec, root)
+	}
+}
+
+func TestBuildUserDataInstallsTheGivenHostKey(t *testing.T) {
+	t.Parallel()
+	files := build(t, validConfig())
+	var doc struct {
+		SSHKeys map[string]string `yaml:"ssh_keys"`
+	}
+	parseUserData(t, files, &doc)
+	keys := slices.Sorted(maps.Keys(doc.SSHKeys))
+	if want := []string{"ed25519_private", "ed25519_public"}; !slices.Equal(keys, want) {
+		t.Fatalf("ssh_keys entries = %q, want %q", keys, want)
+	}
+
+	want := testHostKey()
+	raw, err := ssh.ParseRawPrivateKey([]byte(doc.SSHKeys["ed25519_private"]))
+	if err != nil {
+		t.Fatalf("parsing ed25519_private: %v\n%s", err, doc.SSHKeys["ed25519_private"])
+	}
+	got, ok := raw.(*ed25519.PrivateKey)
+	if !ok {
+		t.Fatalf("ed25519_private parses as %T, want *ed25519.PrivateKey", raw)
+	}
+	if !want.Equal(*got) {
+		t.Error("ed25519_private is not the given host key")
+	}
+
+	wantLine := ed25519AuthorizedKeyLine(want.Public().(ed25519.PublicKey))
+	if doc.SSHKeys["ed25519_public"] != wantLine {
+		t.Errorf("ed25519_public = %q, want %q", doc.SSHKeys["ed25519_public"], wantLine)
+	}
+}
+
+func TestBuildUserDataKeepsOnlyTheGivenHostKey(t *testing.T) {
+	t.Parallel()
+	files := build(t, validConfig())
+	var doc struct {
+		SSHDeleteKeys  *bool    `yaml:"ssh_deletekeys"`
+		SSHGenKeyTypes []string `yaml:"ssh_genkeytypes"`
+	}
+	parseUserData(t, files, &doc)
+	// The image's own host keys must be deleted.
+	if doc.SSHDeleteKeys == nil || !*doc.SSHDeleteKeys {
+		t.Errorf("ssh_deletekeys = %v, want true", doc.SSHDeleteKeys)
+	}
+	// cloud-init does not generate host keys when ssh_keys is given; the
+	// list is limited to ed25519 so that no other type could be generated.
+	// It cannot be empty: the cloud-config schema requires at least one item.
+	if !slices.Equal(doc.SSHGenKeyTypes, []string{"ed25519"}) {
+		t.Errorf("ssh_genkeytypes = %q, want [ed25519]", doc.SSHGenKeyTypes)
+	}
+}
+
+func TestBuildWritesHostPrivateKeyOnlyToUserData(t *testing.T) {
+	t.Parallel()
+	files := build(t, validConfig())
+	for name, data := range files {
+		if name != "user-data" && bytes.Contains(data, []byte("PRIVATE KEY")) {
+			t.Errorf("%s contains a private key", name)
+		}
 	}
 }

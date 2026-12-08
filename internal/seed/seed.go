@@ -8,6 +8,8 @@
 package seed
 
 import (
+	"crypto/ed25519"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"strconv"
@@ -34,6 +36,12 @@ type Config struct {
 	MACAddress net.HardwareAddr
 	// AuthorizedKey is the SSH public key allowed to log in as User.
 	AuthorizedKey ssh.PublicKey
+	// HostKey is the guest's SSH host key. It replaces every host key of the
+	// image, so the host knows the guest's identity before connecting.
+	//
+	// The seed image contains this private key in its user-data file and
+	// must be stored with permissions that only let the current user read it.
+	HostKey ed25519.PrivateKey
 }
 
 // Build validates cfg and returns the seed ISO image for it.
@@ -73,10 +81,20 @@ type seedFile struct {
 // cloudConfig is the content of the user-data file after its
 // "#cloud-config" header line.
 type cloudConfig struct {
-	Users         []cloudUser `yaml:"users"`
-	SSHPwauth     bool        `yaml:"ssh_pwauth"`
-	PackageUpdate bool        `yaml:"package_update"`
-	Packages      []string    `yaml:"packages"`
+	Users          []cloudUser `yaml:"users"`
+	SSHPwauth      bool        `yaml:"ssh_pwauth"`
+	PackageUpdate  bool        `yaml:"package_update"`
+	Packages       []string    `yaml:"packages"`
+	SSHKeys        hostKeys    `yaml:"ssh_keys"`
+	SSHDeleteKeys  bool        `yaml:"ssh_deletekeys"`
+	SSHGenKeyTypes []string    `yaml:"ssh_genkeytypes"`
+}
+
+// hostKeys is the cloud-config ssh_keys map: the host key pair that
+// cloud-init writes to /etc/ssh/ssh_host_ed25519_key{,.pub}.
+type hostKeys struct {
+	ED25519Private string `yaml:"ed25519_private"`
+	ED25519Public  string `yaml:"ed25519_public"`
 }
 
 // cloudUser is an entry of the cloud-config users list.
@@ -91,6 +109,10 @@ type cloudUser struct {
 
 // encodeUserData returns the user-data file for cfg.
 func encodeUserData(cfg Config) ([]byte, error) {
+	hostKey, err := encodeHostKeys(cfg.HostKey)
+	if err != nil {
+		return nil, err
+	}
 	body, err := yaml.Marshal(cloudConfig{
 		// Listing users without "default" also suppresses the image's
 		// default account, so User is the only account created.
@@ -108,11 +130,37 @@ func encodeUserData(cfg Config) ([]byte, error) {
 		PackageUpdate: true,
 		// sshfs serves the reverse-sshfs directory mounts.
 		Packages: []string{"sshfs"},
+		// The injected host key replaces every host key of the image, so
+		// the guest offers only the key the host already knows.
+		SSHKeys:       hostKey,
+		SSHDeleteKeys: true,
+		// cloud-init generates no host keys when ssh_keys is given. The
+		// list still names only ed25519 so that no other type could be
+		// generated; the schema does not allow an empty list.
+		SSHGenKeyTypes: []string{"ed25519"},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encoding user-data: %w", err)
 	}
 	return append([]byte("#cloud-config\n"), body...), nil
+}
+
+// encodeHostKeys returns the ssh_keys entries for the host key key: the
+// private key in OpenSSH PEM format and the public key as an authorized_keys
+// line.
+func encodeHostKeys(key ed25519.PrivateKey) (hostKeys, error) {
+	block, err := ssh.MarshalPrivateKey(key, "")
+	if err != nil {
+		return hostKeys{}, fmt.Errorf("encoding host private key: %w", err)
+	}
+	pub, err := ssh.NewPublicKey(key.Public())
+	if err != nil {
+		return hostKeys{}, fmt.Errorf("encoding host public key: %w", err)
+	}
+	return hostKeys{
+		ED25519Private: string(pem.EncodeToMemory(block)),
+		ED25519Public:  authorizedKeyLine(pub),
+	}, nil
 }
 
 // authorizedKeyLine returns key as an authorized_keys line without options,
