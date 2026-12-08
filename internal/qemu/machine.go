@@ -41,6 +41,11 @@ const startTimeout = 60 * time.Second
 // commandTimeout bounds the wait for QEMU's reply to system_powerdown.
 const commandTimeout = 5 * time.Second
 
+// powerdownInterval is how often Stop repeats system_powerdown while it
+// waits for the guest to power off. A guest misses the ACPI event while it
+// reboots or before its init system handles the power button.
+const powerdownInterval = 10 * time.Second
+
 // quitTimeout is how long Stop waits for QEMU to exit after quit before it
 // kills QEMU.
 const quitTimeout = 10 * time.Second
@@ -444,8 +449,10 @@ func (m *Machine) Accelerator() string {
 }
 
 // Stop shuts the virtual machine down. It asks the guest to power off and
-// waits for QEMU to exit until ctx ends; then it tells QEMU to quit and, if
-// QEMU has not exited after a few seconds either, kills it. A start in
+// waits for QEMU to exit until ctx ends, repeating the request every 10
+// seconds in case the guest missed it, as it does while it reboots; then it
+// tells QEMU to quit and, if QEMU has not exited after a few seconds
+// either, kills it. A start in
 // progress is cancelled instead. Stop returns once QEMU has exited and the
 // machine is cleaned up. Stopping a machine that is not running is not an
 // error.
@@ -474,14 +481,26 @@ func (m *Machine) Stop(ctx context.Context) error {
 
 	// The commands have time limits of their own: only the wait for the
 	// guest is bound to ctx, so that QEMU is asked to shut down cleanly even
-	// when ctx has ended already.
-	powerdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
-	defer cancel()
-	_ = qmp.execute(powerdownCtx, "system_powerdown", nil, nil)
-	select {
-	case <-m.done:
-		return nil
-	case <-ctx.Done():
+	// when ctx has ended already. A failed powerdown is not fatal: the next
+	// one or quit follows.
+	powerdown := func() {
+		powerdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commandTimeout)
+		defer cancel()
+		_ = qmp.execute(powerdownCtx, "system_powerdown", nil, nil)
+	}
+	powerdown()
+	ticker := time.NewTicker(powerdownInterval)
+	defer ticker.Stop()
+wait:
+	for {
+		select {
+		case <-m.done:
+			return nil
+		case <-ctx.Done():
+			break wait
+		case <-ticker.C:
+			powerdown()
+		}
 	}
 
 	// QEMU may exit before it replies to quit.

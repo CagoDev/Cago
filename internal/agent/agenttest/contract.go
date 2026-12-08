@@ -53,6 +53,8 @@ const (
 	readyRetryInterval = 500 * time.Millisecond
 	// closedPortTimeout bounds a dial to a closed port of a running guest.
 	closedPortTimeout = 30 * time.Second
+	// stopAfterRebootTimeout bounds the Stop that follows a reboot.
+	stopAfterRebootTimeout = 2 * time.Minute
 )
 
 // RunMachineContract checks that the machines of cfg behave as Cago relies
@@ -131,9 +133,11 @@ func (c contract) start(t *testing.T) started {
 	m := c.cfg.New(t)
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.Timeout)
 	defer cancel()
+	began := time.Now()
 	if err := m.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
+	t.Logf("Start returned after %v", time.Since(began))
 	s := started{Machine: m, waited: make(chan error, 1)}
 	go func() { s.waited <- m.Wait() }()
 	t.Cleanup(func() {
@@ -170,11 +174,13 @@ func (c contract) login(t *testing.T, m agent.Machine) *ssh.Client {
 	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.Timeout)
 	defer cancel()
 	var lastErr error
-	for {
+	began := time.Now()
+	for attempts := 1; ; attempts++ {
 		attempt, cancelAttempt := context.WithTimeout(ctx, loginAttemptTimeout)
 		client, err := c.dial(attempt, m)
 		cancelAttempt()
 		if err == nil {
+			t.Logf("logged in after %v (%d attempts, last error: %v)", time.Since(began), attempts, lastErr)
 			t.Cleanup(func() { client.Close() })
 			return client
 		}
@@ -250,9 +256,11 @@ func (c contract) wait(ch <-chan struct{}) bool {
 // waitDone fails the test unless m exits within the timeout.
 func (c contract) waitDone(t *testing.T, m agent.Machine, what string) {
 	t.Helper()
+	began := time.Now()
 	if !c.wait(m.Done()) {
 		t.Fatalf("Done not closed %v after %s", c.cfg.Timeout, what)
 	}
+	t.Logf("Done closed %v after %s", time.Since(began), what)
 }
 
 // waitDropped fails the test unless the connection of client ends within
@@ -264,11 +272,14 @@ func (c contract) waitDropped(t *testing.T, client *ssh.Client, what string) {
 		client.Wait()
 		close(dropped)
 	}()
+	began := time.Now()
 	if !c.wait(dropped) {
 		t.Errorf("SSH connection still open %v after %s", c.cfg.Timeout, what)
 		client.Close()
 		<-dropped
+		return
 	}
+	t.Logf("SSH connection dropped %v after %s", time.Since(began), what)
 }
 
 // checkDialFails fails the test if DialGuest succeeds.
@@ -562,14 +573,67 @@ func (c contract) powerOff(t *testing.T) {
 func (c contract) reboot(t *testing.T) {
 	m := c.start(t)
 	client := c.login(t, m)
+	before := c.bootID(t, client)
 	c.open(t, client, false, "sudo reboot")
 	c.waitDropped(t, client, "sudo reboot")
 	checkRunning(t, m, "after sudo reboot")
-	client = c.login(t, m)
+	client = c.loginAfterReboot(t, m, before)
 	if o, _, _ := c.runCommand(t, client, "exit 0"); o != (outcome{}) {
 		t.Errorf("exit 0 after the reboot: %+v", o)
 	}
 	checkRunning(t, m, "after the second login")
+
+	// The guest may have missed a power-off request sent while it was
+	// rebooting; Stop must still end the machine promptly.
+	ctx, cancel := context.WithTimeout(context.Background(), stopAfterRebootTimeout)
+	defer cancel()
+	began := time.Now()
+	if err := m.Stop(ctx); err != nil {
+		t.Errorf("Stop after the reboot: %v", err)
+	}
+	t.Logf("Stop after the reboot returned after %v", time.Since(began))
+	select {
+	case <-m.Done():
+	default:
+		t.Errorf("Done not closed when Stop after the reboot returned")
+	}
+}
+
+// bootIDCommand prints the ID of the guest's current boot.
+const bootIDCommand = "cat /proc/sys/kernel/random/boot_id"
+
+// bootID returns the ID of the guest's current boot.
+func (c contract) bootID(t *testing.T, client *ssh.Client) string {
+	t.Helper()
+	o, stdout, stderr := c.runCommand(t, client, bootIDCommand)
+	id := strings.TrimSpace(stdout)
+	if o != (outcome{}) || id == "" {
+		t.Fatalf("%s: %+v, stdout %q, stderr %q", bootIDCommand, o, stdout, stderr)
+	}
+	return id
+}
+
+// loginAfterReboot logs in once the guest runs a boot other than before: a
+// login that reaches the guest while it is still shutting down does not
+// count.
+func (c contract) loginAfterReboot(t *testing.T, m started, before string) *ssh.Client {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), c.cfg.Timeout)
+	defer cancel()
+	for {
+		client := c.login(t, m)
+		if c.bootID(t, client) != before {
+			return client
+		}
+		client.Close()
+		retry := time.NewTimer(readyRetryInterval)
+		select {
+		case <-retry.C:
+		case <-ctx.Done():
+			retry.Stop()
+			t.Fatalf("the guest did not reboot within %v", c.cfg.Timeout)
+		}
+	}
 }
 
 func (c contract) crash(t *testing.T) {

@@ -185,7 +185,8 @@ const (
 // The guest's files are kept in memory. The directories /, /home, /mnt and
 // /tmp belong to root, /home/cago to User; User can create files only in
 // its own directories and in /tmp, and sudo mkdir creates directories
-// that belong to root.
+// that belong to root. /proc/sys/kernel/random/boot_id holds a random ID
+// that changes with every boot, as on Linux.
 //
 // sshfs mounts the SFTP server at the other end of the session on DIR:
 // the session's standard input and output carry the SFTP connection, over

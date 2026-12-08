@@ -151,7 +151,12 @@ func TestLifecycle(t *testing.T) {
 		t.Errorf("disk size %v, %v; want %v", size, err, grown.Disk)
 	}
 
-	// Deleting leaves nothing of the virtual machine.
+	// Deleting leaves nothing of the virtual machine. With -e2e.keep the
+	// stopped virtual machine and its logs are kept instead.
+	if *keep {
+		t.Logf("-e2e.keep: not deleting %s; its files are in %s", name, e.store.VMPaths(name).DataDir)
+		return
+	}
 	deleteCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
 	if err := e.svc.Delete(deleteCtx, name); err != nil {

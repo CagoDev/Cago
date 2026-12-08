@@ -3,7 +3,9 @@ package agenttest
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -65,7 +67,26 @@ func newGuestFS() *guestFS {
 	for p, owner := range map[string]string{"/": "root", "/home": "root", homeDir: User, "/mnt": "root", "/tmp": "root"} {
 		f.nodes[p] = &node{dir: true, owner: owner}
 	}
+	for _, p := range []string{"/proc", "/proc/sys", "/proc/sys/kernel", "/proc/sys/kernel/random"} {
+		f.nodes[p] = &node{dir: true, owner: "root"}
+	}
+	f.newBootIDLocked()
 	return f
+}
+
+// bootIDPath is the file in which Linux reports a random ID of the current
+// boot.
+const bootIDPath = "/proc/sys/kernel/random/boot_id"
+
+// newBootIDLocked gives the guest a new boot ID, a random version 4 UUID as
+// Linux uses. Callers hold f.mu or own f exclusively.
+func (f *guestFS) newBootIDLocked() {
+	u := make([]byte, 16)
+	rand.Read(u)
+	u[6] = u[6]&0x0f | 0x40
+	u[8] = u[8]&0x3f | 0x80
+	id := fmt.Sprintf("%x-%x-%x-%x-%x\n", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16])
+	f.nodes[bootIDPath] = &node{owner: "root", data: []byte(id)}
 }
 
 // mountOf returns the mount that p is in, and p relative to the mount's
@@ -364,7 +385,7 @@ func (f *guestFS) mounted() []string {
 }
 
 // reboot drops what does not survive a reboot: the mounts and the files in
-// /tmp (a tmpfs on Debian 13).
+// /tmp (a tmpfs on Debian 13). The new boot gets a new boot ID.
 func (f *guestFS) reboot() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -378,4 +399,5 @@ func (f *guestFS) reboot() {
 			delete(f.nodes, p)
 		}
 	}
+	f.newBootIDLocked()
 }

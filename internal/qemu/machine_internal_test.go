@@ -521,8 +521,13 @@ func TestStopKillsQEMUThatDoesNotQuit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, srv, p := runningMachine(t)
 		go func() {
-			srv.reply(srv.recv(), "{}") // system_powerdown, ignored
-			srv.reply(srv.recv(), "{}") // quit, but QEMU hangs
+			for {
+				req := srv.recv()
+				srv.reply(req, "{}") // system_powerdown is ignored
+				if req.Execute != "system_powerdown" {
+					return // quit, but QEMU hangs
+				}
+			}
 		}()
 		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 		defer cancel()
@@ -540,13 +545,121 @@ func TestStopKillsQEMUThatDoesNotQuit(t *testing.T) {
 	})
 }
 
+// sentCommand is a QMP command as the fake server received it, with the fake
+// time since the test began.
+type sentCommand struct {
+	execute string
+	at      time.Duration
+}
+
+func TestStopResendsPowerdownUntilGuestPowersOff(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// A guest that misses the first ACPI event, for example because it
+		// is rebooting, handles a later one.
+		m, srv, p := runningMachine(t)
+		start := time.Now()
+		var commands []sentCommand
+		go func() {
+			for range 2 {
+				req := srv.recv()
+				commands = append(commands, sentCommand{req.Execute, time.Since(start)})
+				srv.reply(req, "{}")
+			}
+			p.exit(nil) // the guest handled the second powerdown
+		}()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		if err := m.Stop(ctx); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if elapsed := time.Since(start); elapsed != powerdownInterval {
+			t.Errorf("Stop took %v, want %v", elapsed, powerdownInterval)
+		}
+		want := []sentCommand{{"system_powerdown", 0}, {"system_powerdown", powerdownInterval}}
+		if !slices.Equal(commands, want) {
+			t.Errorf("commands %v, want %v", commands, want)
+		}
+		if n := p.kills.Load(); n != 0 {
+			t.Errorf("QEMU killed %d times, want 0", n)
+		}
+	})
+}
+
+func TestStopResendsPowerdownUntilContextEnds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		m, srv, p := runningMachine(t)
+		start := time.Now()
+		var commands []sentCommand
+		go func() {
+			for {
+				req := srv.recv()
+				commands = append(commands, sentCommand{req.Execute, time.Since(start)})
+				if req.Execute != "system_powerdown" {
+					p.exit(nil) // QEMU quits
+					return
+				}
+				srv.reply(req, "{}") // ignored by the guest
+			}
+		}()
+		ctx, cancel := context.WithTimeout(t.Context(), 3*powerdownInterval+powerdownInterval/2)
+		defer cancel()
+		if err := m.Stop(ctx); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		want := []sentCommand{
+			{"system_powerdown", 0},
+			{"system_powerdown", powerdownInterval},
+			{"system_powerdown", 2 * powerdownInterval},
+			{"system_powerdown", 3 * powerdownInterval},
+			{"quit", 3*powerdownInterval + powerdownInterval/2},
+		}
+		if !slices.Equal(commands, want) {
+			t.Errorf("commands %v, want %v", commands, want)
+		}
+		if n := p.kills.Load(); n != 0 {
+			t.Errorf("QEMU killed %d times, want 0", n)
+		}
+	})
+}
+
+func TestStopResendsPowerdownAfterFailedCommand(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// A powerdown that QEMU rejects does not end the wait for the guest.
+		m, srv, p := runningMachine(t)
+		go func() {
+			req := srv.recv()
+			srv.send(`{"error": {"class": "GenericError", "desc": "busy"}, "id": ` + string(req.ID) + `}`)
+			req = srv.recv()
+			if req.Execute != "system_powerdown" {
+				t.Errorf("command %q, want system_powerdown", req.Execute)
+			}
+			srv.reply(req, "{}")
+			p.exit(nil)
+		}()
+		ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
+		defer cancel()
+		if err := m.Stop(ctx); err != nil {
+			t.Fatalf("Stop: %v", err)
+		}
+		if n := p.kills.Load(); n != 0 {
+			t.Errorf("QEMU killed %d times, want 0", n)
+		}
+	})
+}
+
 func TestStopQuitsWhenGuestIgnoresPowerdown(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		m, srv, p := runningMachine(t)
 		go func() {
-			srv.reply(srv.recv(), "{}") // system_powerdown, ignored by the guest
 			req := srv.recv()
+			for req.Execute == "system_powerdown" {
+				srv.reply(req, "{}") // ignored by the guest
+				req = srv.recv()
+			}
 			if req.Execute != "quit" {
 				t.Errorf("command %q, want quit", req.Execute)
 			}

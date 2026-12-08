@@ -19,6 +19,10 @@ import (
 // installs sshfs from the network (architecture §4.6.3).
 const contractTimeout = 6 * time.Minute
 
+// slowCase is how long a contract case may take before its logs are shown
+// even though it passed.
+const slowCase = 2 * time.Minute
+
 // qemuExe is the executable of the QEMU process that a qemu.Machine starts.
 const qemuExe = "qemu-system-x86_64.exe"
 
@@ -58,7 +62,13 @@ func TestMachineContract(t *testing.T) {
 
 	agenttest.RunMachineContract(t, agenttest.ContractConfig{
 		New: func(t *testing.T) agent.Machine {
-			t.Cleanup(func() { logTails(t, cfg.ErrorLog, cfg.SerialLog) })
+			start := time.Now()
+			t.Cleanup(func() {
+				if took := time.Since(start); t.Failed() || took > slowCase {
+					t.Logf("case took %v", took.Round(time.Millisecond))
+					showTails(t, cfg.ErrorLog, cfg.SerialLog)
+				}
+			})
 			return qemu.New(cfg)
 		},
 		NewFailing: func(*testing.T) agent.Machine { return qemu.New(failing) },

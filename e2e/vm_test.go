@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,22 +63,49 @@ func (e *environment) create(t *testing.T, name vm.Name, spec vm.Spec) {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 		defer cancel()
+		if *keep {
+			// -e2e.keep: the files, logs included, stay for inspection;
+			// the virtual machine is only stopped.
+			if err := e.svc.Stop(ctx, name); err != nil {
+				t.Errorf("stop %s at the end of the test: %v", name, err)
+			}
+			t.Logf("keeping the files of %s (-e2e.keep): %s", name, e.store.VMPaths(name).DataDir)
+			return
+		}
 		if err := e.svc.Delete(ctx, name); err != nil {
 			t.Errorf("delete %s at the end of the test: %v", name, err)
 		}
 	})
 }
 
-// logTails logs the end of each of files, if the test has failed, to help
-// tell why.
+// tailLines is how many lines of each log logTails shows.
+const tailLines = 60
+
+// logTails logs the last lines of each of files if the test has failed, to
+// help tell why.
 func logTails(t *testing.T, files ...string) {
 	t.Helper()
-	if !t.Failed() {
-		return
+	if t.Failed() {
+		showTails(t, files...)
 	}
+}
+
+// showTails logs the last lines of each of files.
+func showTails(t *testing.T, files ...string) {
+	t.Helper()
 	for _, f := range files {
-		t.Logf("--- end of %s:\n%s", f, tail(f, 4096))
+		t.Logf("--- last %d lines of %s:\n%s", tailLines, f, lastLines(tail(f, 64<<10), tailLines))
 	}
+}
+
+// lastLines returns the last n lines of s.
+func lastLines(s string, n int) string {
+	s = strings.TrimRight(s, "\n")
+	lines := strings.Split(s, "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, "\n")
 }
 
 // tail returns the last n bytes of the file path, or why it cannot.
