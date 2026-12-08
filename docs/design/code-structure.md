@@ -74,9 +74,9 @@ e2e/                   端到端测试（构建标签 e2e）
 | `app` | 实现用例，是 CLI 和 TUI 唯一调用的业务入口。负责把各个包组合成完整的操作 | `Service`（`List`、`Create`、`Update`、`Delete`、`Start`、`Stop`、`Enter`、`Exec`、`Watch`） |
 | `tui` | 只负责界面状态和渲染，通过 `app` 执行所有操作 | `New(...)` 返回 Bubble Tea 程序 |
 | `cli` | 解析命令行参数，调用 `app` 或启动 `tui`，把结果转换为退出码 | `Run(args, stdio) int` |
-| `api` | CLI 与 agent 之间的消息格式（命名管道上的 HTTP + JSON）。同时提供客户端和服务端，保证两端使用同一份定义 | `Client`、`Handler` |
+| `api` | CLI 与 agent 之间的消息格式（命名管道上的 HTTP + JSON）。同时提供客户端和服务端，保证两端使用同一份定义 | `NewClient`、`NewHandler`、`Backend` |
 | `agent` | agent 进程的主体：启动虚拟机，等待就绪，处理挂载和 SSH 连接请求，驱动状态机并发出事件 | `Run(ctx, Config) error`；使用方接口 `Machine` |
-| `store` | `~/.cago` 的目录布局，配置与状态文件的原子写入、格式迁移、文件锁 | `Store`（`List`、`Load`、`Save`、`Delete`、`Paths`） |
+| `store` | `~/.cago` 的目录布局，配置与状态文件的原子写入、格式迁移。文件锁需要系统 API，由 `platform` 提供 | `Store`（`Create`、`List`、`Load`、`Save`、`Delete`、`VMPaths`、`SaveState`、`LoadState`） |
 | `image` | 下载基础镜像，支持断点续传，校验 sha512，管理缓存 | `Cache.Ensure(ctx) (path, error)` |
 | `seed` | 根据输入生成 cloud-init 的各个文件和 ISO 镜像 | `Build(Config) ([]byte, error)` |
 | `qemu` | 组装 QEMU 命令行，启动和停止进程，QMP 通信，调用 `qemu-img` 创建磁盘，把 QEMU 连接到网络栈 | `Machine`（`Start`、`Stop`、`Wait`、`DialGuest`）、`CreateDisk` |
@@ -108,7 +108,7 @@ e2e/                   端到端测试（构建标签 e2e）
 | `app` → agent | 在测试进程内以 goroutine 运行真实的 agent，通过内存连接与 `app` 通信。与生产环境的唯一区别是 agent 是否运行在独立进程中，这一点通过向 `app` 传入"如何启动 agent"的函数实现 |
 | `store` | 使用 `t.TempDir()` 作为数据目录 |
 | `image` | HTTP 客户端连接到内存中的处理函数，不监听端口 |
-| `api` | 客户端与服务端通过 `net.Pipe` 直接相连 |
+| `api` | 客户端与服务端通过内存连接直接相连 |
 | `guestssh`、`mount` | 连接进程内的 SSH 服务器；挂载根目录使用 `t.TempDir()` |
 | 时间 | 使用 `testing/synctest` 的假时钟（见 §6.3），业务代码直接使用 `time` 包，不注入时钟 |
 
@@ -236,7 +236,7 @@ Bubble Tea 采用 Elm 架构：`Update(model, msg) → (model, cmd)` 根据消�
 | 要求 | 做法 |
 |---|---|
 | 60 秒以内 | 不运行 QEMU，不进行真实下载，不启动外部程序；SSH 密钥使用 ed25519；CI 中通过 `go test -json` 统计耗时，整体超过 60 秒时失败，并列出超过 1 秒的测试 |
-| 不依赖外部服务和网络 | 一律使用内存连接（`net.Pipe`），不监听任何端口，包括回环地址 |
+| 不依赖外部服务和网络 | 一律使用内存连接，不监听任何端口，包括回环地址。`net.Pipe` 没有缓冲，SSH 握手（双方都先发送版本信息）会在其上死锁；`net/http` 的连接接管又依赖读超时。因此需要时使用测试中自带的、带缓冲并支持超时的内存连接 |
 | 不依赖真实时间 | 涉及时间的测试在 `synctest.Test` 中运行：其中的 `time.Now`、`time.Sleep`、定时器使用假时钟，所有 goroutine 阻塞后时间直接推进到下一个定时器 [4]；用 `synctest.Wait` 等待后台 goroutine 完成，不使用 `time.Sleep` |
 | 不依赖执行顺序 | 不使用包级可变状态；环境信息只在 `cmd/cago` 中读取并以参数传递；测试默认并行；CI 中使用 `-shuffle=on` |
 | 不留下文件 | 只使用 `t.TempDir()`；不启动外部进程；`synctest.Test` 要求其中启动的 goroutine 全部退出，泄漏的 goroutine 导致测试失败 |
@@ -256,7 +256,7 @@ Bubble Tea 采用 Elm 架构：`Update(model, msg) → (model, cmd)` 根据消�
 | `image` | HTTP 客户端连接内存中的处理函数 | 断点续传、校验失败、缓存命中 | 真实下载源的变化 |
 | `seed` | 比较生成的文件内容 | cloud-init 配置内容的错误 | 虚拟机是否正确执行这些配置 |
 | `qemu` | 命令行组装为纯函数测试；QMP 使用内存中的假服务器 | 参数错误、QMP 协议处理错误 | QEMU 的实际行为（由端到端测试覆盖） |
-| `api` | 客户端与服务端通过 `net.Pipe` 相连 | 协议两端不一致、事件推送错误 | 命名管道的权限 |
+| `api` | 客户端与服务端通过内存连接相连 | 协议两端不一致、事件推送错误 | 命名管道的权限 |
 | `guestssh` | 连接进程内的 SSH 服务器 | 会话处理、PTY 请求、窗口大小更新、终端状态恢复、退出状态转换 | 真实终端的兼容性 |
 | `mount` | 进程内的 SFTP 客户端与服务端；根目录使用临时目录 | 越出根目录的访问、路径与错误的转换 | 虚拟机内 sshfs 的行为 |
 | `agent` | 使用虚拟机替身 | 生命周期与事件顺序的错误 | 真实虚拟机的行为 |
