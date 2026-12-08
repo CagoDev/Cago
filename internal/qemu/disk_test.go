@@ -27,6 +27,16 @@ func TestCreateDiskLeavesNothingBehindOnFailure(t *testing.T) {
 	}
 }
 
+func TestDiskSizeRequiresAbsolutePath(t *testing.T) {
+	t.Parallel()
+
+	// The path is checked before qemu-img runs, so the QEMU directory does
+	// not need to exist.
+	if size, err := qemu.DiskSize(t.Context(), filepath.Join(t.TempDir(), "no-qemu"), "disk.qcow2"); err == nil {
+		t.Errorf("DiskSize(relative path) = %v, want an error", size)
+	}
+}
+
 func TestCreateDiskRefusesToOverwrite(t *testing.T) {
 	t.Parallel()
 

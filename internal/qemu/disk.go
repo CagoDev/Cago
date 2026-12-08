@@ -101,6 +101,23 @@ func diskGrowth(base, size vm.Size) (bool, error) {
 	return size > base, nil
 }
 
+// DiskSize returns the virtual size of the qcow2 image disk, which must be
+// given by an absolute path. dir is the directory of the bundled QEMU.
+func DiskSize(ctx context.Context, dir, disk string) (vm.Size, error) {
+	if !filepath.IsAbs(disk) {
+		return 0, fmt.Errorf("qemu: disk path %q is not absolute", disk)
+	}
+	out, err := runTool(ctx, dir, imgExe, imageInfoArgs(disk)...)
+	if err != nil {
+		return 0, fmt.Errorf("qemu: size of disk %s: %w", disk, err)
+	}
+	size, err := parseVirtualSize(out)
+	if err != nil {
+		return 0, fmt.Errorf("qemu: size of disk %s: %w", disk, err)
+	}
+	return size, nil
+}
+
 // ResizeDisk grows the qcow2 image disk to size. It fails if size is
 // smaller than the current size. The file systems in the image are not
 // changed; the guest grows them (cloud-init's growpart does so at boot).
