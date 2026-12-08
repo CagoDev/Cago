@@ -21,11 +21,14 @@ type Options struct {
 	// remote standard input. Nil means empty input.
 	//
 	// If Stdin has a method Cancel() bool, as a cancelreader.CancelReader
-	// does, it is called when the session ends and Exec and Shell return only
-	// after the pending Read has returned, so no input is lost to a read
-	// that outlives the session. A Stdin without Cancel may be left with one
-	// Read pending after the session ends; reading from it afterwards is the
-	// caller's responsibility.
+	// does, it is called when the session ends. When Cancel returns true,
+	// Exec and Shell return only after the pending Read has returned, so no
+	// input is lost to a read that outlives the session. When it returns
+	// false (cancelreader does this on Windows when it cannot interrupt the
+	// read), they wait at most 200 ms and then return, leaving that Read to
+	// finish on its own; whatever it reads is discarded. A Stdin without
+	// Cancel may likewise be left with one Read pending after the session
+	// ends. Reading from Stdin afterwards is then the caller's responsibility.
 	Stdin io.Reader
 	// Stdout and Stderr receive the remote program's output. Nil discards it.
 	Stdout io.Writer
@@ -69,9 +72,9 @@ type ExitStatus struct {
 // by vm.ShellQuote. An error is returned only when the program's exit status
 // cannot be obtained, for example because the connection was lost.
 //
-// When ctx ends first, the remote program is sent SIGTERM and the connection
-// is closed without waiting for the VM; Exec returns ctx.Err() and the Client
-// cannot be used any more. Likewise, when writing to Stdout or Stderr fails,
+// When ctx ends first, the remote program is sent SIGINT, as docker run does
+// for Ctrl-C, and the connection is closed without waiting for the VM; Exec
+// returns ctx.Err() and the Client cannot be used any more. Likewise, when writing to Stdout or Stderr fails,
 // the connection is closed and Exec returns that error.
 func (c *Client) Exec(ctx context.Context, command string, opts Options) (ExitStatus, error) {
 	return c.run(ctx, opts, func(s *ssh.Session) error {
@@ -176,9 +179,21 @@ func (c *Client) run(ctx context.Context, opts Options, start func(*ssh.Session)
 			stdin.Close() // end of input: the remote program sees EOF
 		}()
 		defer func() {
-			if r, ok := opts.Stdin.(cancelReader); ok {
-				r.Cancel()
+			r, ok := opts.Stdin.(cancelReader)
+			if !ok {
+				return
+			}
+			if r.Cancel() {
 				<-pumpDone
+				return
+			}
+			// The pending Read could not be canceled: give it a moment to
+			// return, then leave the pump to finish on its own.
+			timer := time.NewTimer(uncanceledReadGrace)
+			defer timer.Stop()
+			select {
+			case <-pumpDone:
+			case <-timer.C:
 			}
 		}()
 	}
@@ -250,7 +265,11 @@ func (w guardedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// signalGrace bounds how long cancellation waits for the TERM signal request
+// uncanceledReadGrace bounds how long a session end waits for a stdin Read
+// whose Cancel reported failure.
+const uncanceledReadGrace = 200 * time.Millisecond
+
+// signalGrace bounds how long cancellation waits for the INT signal request
 // to be sent before closing the connection.
 const signalGrace = 100 * time.Millisecond
 
@@ -263,7 +282,7 @@ func (c *Client) cancel(s *ssh.Session) {
 		sent := make(chan struct{})
 		go func() {
 			defer close(sent)
-			s.Signal(ssh.SIGTERM)
+			s.Signal(ssh.SIGINT)
 		}()
 		timer := time.NewTimer(signalGrace)
 		select {

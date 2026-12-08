@@ -180,8 +180,8 @@ func TestExecStopsWhenContextIsCanceled(t *testing.T) {
 		t.Error("a stdin read is still pending after Exec returned")
 	}
 	<-srv.done // the server has processed everything the client sent
-	if events := srv.log.list(); !slices.Contains(events, "signal:TERM") {
-		t.Errorf("events = %q, want a TERM signal request", events)
+	if events := srv.log.list(); !slices.Contains(events, "signal:INT") {
+		t.Errorf("events = %q, want an INT signal request", events)
 	}
 }
 
@@ -479,4 +479,24 @@ func TestExecEndsWhenOutputCannotBeWritten(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestExecDoesNotWaitLongForStdinThatCannotBeCanceled(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		c, _ := mustConnect(t, exitWith(0))
+		stdin := newCancelableStdin()
+		stdin.cancelFails = true
+		start := time.Now()
+		if _, err := c.Exec(context.Background(), "'true'", guestssh.Options{Stdin: stdin}); err != nil {
+			t.Fatalf("Exec: %v", err)
+		}
+		if waited := time.Since(start); waited > time.Second {
+			t.Errorf("Exec returned after %v, want a short bounded wait", waited)
+		}
+		if !stdin.readPending() {
+			t.Error("no stdin read pending; the test does not exercise an uncancelable read")
+		}
+		stdin.release() // the leftover read ends on its own later
+	})
 }

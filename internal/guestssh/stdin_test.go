@@ -14,6 +14,9 @@ type cancelableStdin struct {
 	chunks   chan []byte
 	canceled chan struct{}
 	once     sync.Once
+	// cancelFails makes Cancel report failure and leave a pending Read
+	// blocked, as cancelreader does on Windows; release unblocks it.
+	cancelFails bool
 
 	mu      sync.Mutex
 	pending bool
@@ -44,8 +47,16 @@ func (r *cancelableStdin) Read(p []byte) (int, error) {
 }
 
 func (r *cancelableStdin) Cancel() bool {
-	r.once.Do(func() { close(r.canceled) })
+	if r.cancelFails {
+		return false
+	}
+	r.release()
 	return true
+}
+
+// release ends any pending and future Read.
+func (r *cancelableStdin) release() {
+	r.once.Do(func() { close(r.canceled) })
 }
 
 func (r *cancelableStdin) setPending(v bool) {
