@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -31,6 +32,8 @@ type Env struct {
 	NewTerminal func() *app.Terminal
 	// RunTUI runs the TUI until the user quits it.
 	RunTUI func(ctx context.Context) error
+	// Localizer renders the messages of cago in the user's language.
+	Localizer *l10n.Localizer
 }
 
 // usage is the help text.

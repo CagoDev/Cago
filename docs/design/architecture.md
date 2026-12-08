@@ -112,6 +112,17 @@ echo hello | cago -d work -- cat
 
 命令行参数在到达 Cago 之前，已由 Windows 按其规则拆分。早于 7.3 的 PowerShell 在向外部程序传递含引号的参数时存在已知问题，这不在 Cago 的处理范围内。
 
+### 2.6 界面语言
+
+CLI 与 TUI 的文本支持多种语言。Cago 按以下顺序确定使用的语言，取第一个有翻译的语言；都没有时使用英文：
+
+1. 环境变量 `CAGO_LANG`，取值为 BCP 47 语言标签（如 `zh-CN`），也接受 POSIX locale 名称（如 `zh_CN.UTF-8`）。
+2. Windows 用户的显示语言（`GetUserPreferredUILanguages`），按用户设置的优先顺序。
+
+`LANG`、`LC_ALL` 等 POSIX 环境变量不参与选择：Windows 上的 Unix 风格 Shell（如 Git Bash）通常会设置它们，其取值不反映用户选择的显示语言。
+
+某条文本没有当前语言的翻译时，显示英文原文。日志、agent 与 CLI 之间的协议、以及虚拟机内程序的输出不翻译。
+
 ## 3. 相关项目
 
 | 项目 | 与 Cago 的关系 |
@@ -389,6 +400,7 @@ disk: 20GiB
 | TUI | `charm.land/bubbletea/v2`、`charm.land/lipgloss/v2`、`charm.land/bubbles/v2` | 表单使用 Bubbles 的文本输入组件，不引入额外的表单库 |
 | 可取消的标准输入 | `github.com/charmbracelet/ultraviolet`（Bubble Tea 的依赖） | 从 TUI 进入虚拟机时，会话结束后通过 `CancelIoEx` 取消对控制台的读取，避免残留的读取吞掉返回 TUI 后的第一次按键。命令行进入虚拟机时进程随会话结束而退出，不需要取消。没有使用 `github.com/muesli/cancelreader`：它在 Windows 上通过重叠 I/O 读取 `CONIN$`，已有读取进行时无法取消；ultraviolet 同步读取标准输入句柄并用 `CancelIoEx` 取消。两者在创建时都会修改控制台模式，因此 TUI 先在自身控制下启动虚拟机，虚拟机运行后才创建读取器并交出终端 |
 | YAML | `github.com/goccy/go-yaml` | `gopkg.in/yaml.v3` 已停止维护 |
+| 界面文本的翻译 | `github.com/nicksnyder/go-i18n/v2`（MIT）、`golang.org/x/text/language` | 支持 CLDR 复数规则；翻译文件与代码分离，提供提取与合并工具（`goi18n`，通过 `go.mod` 的 `tool` 指令固定版本）。备选 `golang.org/x/text/message`：其提取工具 `gotext` 仍处于实验状态，复数的写法也较繁琐。设计见 [code-structure.md](code-structure.md) §7 |
 | 日志 | `log/slog` | agent 以 JSON Lines 格式输出日志 |
 | SSH | `golang.org/x/crypto/ssh` | 进入虚拟机、目录挂载、密钥生成 |
 | 终端 | `golang.org/x/term` | raw 模式与终端尺寸 |

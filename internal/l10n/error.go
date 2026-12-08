@@ -1,0 +1,78 @@
+package l10n
+
+import (
+	"strings"
+
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+)
+
+// msgCause joins the message of an error and the message of its cause.
+var msgCause = &i18n.Message{
+	ID:          "l10n.cause",
+	Description: "An error message followed by the error that caused it.",
+	Other:       "{{.Message}}: {{.Cause}}",
+}
+
+// localizedError is an error whose message can be translated.
+type localizedError struct {
+	msg   *i18n.Message
+	data  Data
+	cause error
+}
+
+// NewError returns an error whose message is m with the template fields in
+// data. Its Error method renders the message in English; Localizer.Error
+// renders it in the Localizer's language.
+func NewError(m *i18n.Message, data Data) error {
+	return &localizedError{msg: m, data: data}
+}
+
+// Wrap is like NewError, but the error is caused by err: its message is
+// followed by the message of err, and errors.Is and errors.As look at err.
+// If err is nil, Wrap is the same as NewError.
+func Wrap(err error, m *i18n.Message, data Data) error {
+	return &localizedError{msg: m, data: data, cause: err}
+}
+
+func (e *localizedError) Error() string { return New().Error(e) }
+
+func (e *localizedError) Unwrap() error { return e.cause }
+
+// Error renders the message of err in the language of l. It translates
+// every error in the chain that was created by NewError or Wrap. An error
+// that only adds English text in front of the error it wraps, such as one
+// of fmt.Errorf("start: %w", err), keeps that text; an error created by
+// errors.Join has each of its errors rendered on its own line. Other errors
+// are shown in English, as their Error method returns them. Error returns
+// "" for a nil err.
+func (l *Localizer) Error(err error) string {
+	if err == nil {
+		return ""
+	}
+	switch e := err.(type) {
+	case *localizedError:
+		s := l.Text(e.msg, e.data)
+		if e.cause != nil {
+			s = l.Text(msgCause, Data{"Message": s, "Cause": l.Error(e.cause)})
+		}
+		return s
+	case interface{ Unwrap() []error }:
+		errs := e.Unwrap()
+		english := make([]string, len(errs))
+		texts := make([]string, len(errs))
+		for i, inner := range errs {
+			english[i] = inner.Error()
+			texts[i] = l.Error(inner)
+		}
+		if err.Error() == strings.Join(english, "\n") {
+			return strings.Join(texts, "\n")
+		}
+	case interface{ Unwrap() error }:
+		if inner := e.Unwrap(); inner != nil {
+			if prefix, ok := strings.CutSuffix(err.Error(), inner.Error()); ok {
+				return prefix + l.Error(inner)
+			}
+		}
+	}
+	return err.Error()
+}

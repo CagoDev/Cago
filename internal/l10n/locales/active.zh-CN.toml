@@ -1,0 +1,4 @@
+["l10n.cause"]
+description = "An error message followed by the error that caused it."
+hash = "sha1-1788568779174a49a5f99664d2042e2d84b742ec"
+other = "{{.Message}}：{{.Cause}}"

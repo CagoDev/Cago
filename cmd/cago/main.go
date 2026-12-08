@@ -20,6 +20,7 @@ import (
 
 	"github.com/CagoDev/cago/internal/app"
 	"github.com/CagoDev/cago/internal/cli"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/tui"
@@ -61,6 +62,7 @@ func run(args []string) int {
 	if err != nil {
 		return fail(os.Stderr, err)
 	}
+	loc := l10n.New(languagePreferences(os.LookupEnv, platform.UILanguages)...)
 	newTerminal := func() *app.Terminal {
 		return withVT(app.Console(os.Stdin, os.Stdout, "xterm-256color"), func() (func() error, error) {
 			return platform.EnableVirtualTerminalOutput(os.Stdout)
@@ -76,8 +78,11 @@ func run(args []string) int {
 		IsTerminal:  func(f *os.File) bool { return term.IsTerminal(int(f.Fd())) },
 		NewTerminal: newTerminal,
 		RunTUI: func(ctx context.Context) error {
-			return tui.Run(ctx, tui.Options{Service: svc, In: os.Stdin, Out: os.Stdout, NewTerminal: newTerminal})
+			return tui.Run(ctx, tui.Options{
+				Service: svc, In: os.Stdin, Out: os.Stdout, NewTerminal: newTerminal, Localizer: loc,
+			})
 		},
+		Localizer: loc,
 	})
 }
 

@@ -94,3 +94,7 @@ func CanonicalPath(path string) (string, error) {
 	}
 	return resolved, nil
 }
+
+// UILanguages returns nil: the display languages are not known on this
+// system.
+func UILanguages() []string { return nil }

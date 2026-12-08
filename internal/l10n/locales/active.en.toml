@@ -1,0 +1,3 @@
+["l10n.cause"]
+description = "An error message followed by the error that caused it."
+other = "{{.Message}}: {{.Cause}}"

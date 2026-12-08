@@ -602,3 +602,66 @@ func TestAppTestsMayImportAgentAndAgenttest(t *testing.T) {
 	assertExactly(t, runCheck(t, root),
 		`internal/app/app.go:3: package internal/app must not import internal/agent`)
 }
+
+func TestEveryPackageMayImportL10n(t *testing.T) {
+	files := map[string]string{}
+	for pkg := range depRules {
+		if pkg == "internal/archtest" || pkg == "internal/l10n" {
+			continue
+		}
+		files[pkg+"/l10n.go"] = "package p\n\nimport _ \"example.com/m/internal/l10n\"\n"
+	}
+	assertNone(t, runCheck(t, writeTree(t, files)))
+}
+
+func TestArchtestMustNotImportL10n(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"internal/archtest/a_test.go": "package archtest\n\nimport _ \"example.com/m/internal/l10n\"\n",
+	})
+	assertExactly(t, runCheck(t, root),
+		`internal/archtest/a_test.go:3: package internal/archtest must not import internal/l10n`)
+}
+
+func TestL10nImportsNoProjectPackage(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"internal/l10n/l10n.go": "package l10n\n\nimport (\n\t_ \"example.com/m/internal/vm\"\n\t_ \"github.com/nicksnyder/go-i18n/v2/i18n\"\n\t_ \"golang.org/x/text/language\"\n)\n",
+	})
+	assertExactly(t, runCheck(t, root),
+		`internal/l10n/l10n.go:4: package internal/l10n must not import internal/vm`)
+}
+
+func TestVMMayDeclareMessages(t *testing.T) {
+	root := writeTree(t, map[string]string{
+		"internal/vm/msg.go":      "package vm\n\nimport (\n\t_ \"example.com/m/internal/l10n\"\n\t_ \"github.com/nicksnyder/go-i18n/v2/i18n\"\n)\n",
+		"internal/vm/msg_test.go": "package vm\n\nimport _ \"golang.org/x/text/language\"\n",
+	})
+	assertExactly(t, runCheck(t, root),
+		`internal/vm/msg_test.go:3: package internal/vm must only import the standard library, not golang.org/x/text/language`)
+}
+
+func TestGoI18nLocalizationOnlyInL10n(t *testing.T) {
+	const src = `package %s
+
+import "github.com/nicksnyder/go-i18n/v2/i18n"
+
+var _ = i18n.Message{ID: "x.y", Other: "z"}
+var _ = i18n.NewBundle
+var _ = i18n.NewLocalizer
+var _ *i18n.Localizer
+var _ i18n.LocalizeConfig
+var _ *i18n.Bundle
+`
+	root := writeTree(t, map[string]string{
+		"internal/tui/a.go":      fmt.Sprintf(src, "tui"),
+		"internal/l10n/l10n.go":  fmt.Sprintf(src, "l10n"),
+		"internal/tui/a_test.go": "package tui\n\nimport \"github.com/nicksnyder/go-i18n/v2/i18n\"\n\nvar _ = i18n.NewBundle\n",
+	})
+	assertExactly(t, runCheck(t, root),
+		`internal/tui/a.go:6: i18n.NewBundle is only allowed in internal/l10n`,
+		`internal/tui/a.go:7: i18n.NewLocalizer is only allowed in internal/l10n`,
+		`internal/tui/a.go:8: i18n.Localizer is only allowed in internal/l10n`,
+		`internal/tui/a.go:9: i18n.LocalizeConfig is only allowed in internal/l10n`,
+		`internal/tui/a.go:10: i18n.Bundle is only allowed in internal/l10n`,
+		`internal/tui/a_test.go:5: i18n.NewBundle is only allowed in internal/l10n`,
+	)
+}
