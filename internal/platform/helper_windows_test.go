@@ -18,13 +18,14 @@ const helperArg = "platform-helper"
 
 func TestMain(m *testing.M) {
 	if len(os.Args) > 2 && os.Args[1] == helperArg {
-		os.Exit(runHelper(os.Args[2]))
+		os.Exit(runHelper(os.Args[2], os.Args[3:]))
 	}
 	os.Exit(m.Run())
 }
 
-// runHelper runs the helper behaviour mode and returns the exit code.
-func runHelper(mode string) int {
+// runHelper runs the helper behaviour mode with its arguments args and
+// returns the exit code.
+func runHelper(mode string, args []string) int {
 	switch mode {
 	case "block":
 		// Block until the test closes standard input.
@@ -68,6 +69,15 @@ func runHelper(mode string) int {
 		fmt.Println(cmd.Process.Pid)
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		return 0
+	case "lock":
+		// Lock the file args[0], report it, then block without unlocking.
+		if _, err := platform.TryLock(args[0]); err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		fmt.Println("locked")
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		return 0
 	case "vt":
 		if err := checkVirtualTerminalOutput(); err != nil {
 			fmt.Println(err)
@@ -88,10 +98,10 @@ type helper struct {
 	exited chan struct{} // closed once the process has exited
 }
 
-// startHelper starts the test binary as a helper process running mode. The
-// process blocks at least until its standard input is closed; it is killed
-// and waited for when the test ends.
-func startHelper(t *testing.T, mode string) *helper {
+// startHelper starts the test binary as a helper process running mode with
+// arguments args. The process blocks at least until its standard input is
+// closed; it is killed and waited for when the test ends.
+func startHelper(t *testing.T, mode string, args ...string) *helper {
 	t.Helper()
 	// Plain OS pipes instead of StdinPipe/StdoutPipe: Wait runs concurrently
 	// and must not close them while the test still uses them.
@@ -103,7 +113,7 @@ func startHelper(t *testing.T, mode string) *helper {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(os.Args[0], helperArg, mode)
+	cmd := exec.Command(os.Args[0], append([]string{helperArg, mode}, args...)...)
 	cmd.Stdin = stdinR
 	cmd.Stdout = stdoutW
 	cmd.Stderr = os.Stderr
