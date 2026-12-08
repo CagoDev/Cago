@@ -10,7 +10,10 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
 	"github.com/CagoDev/cago/internal/agent"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/qemu"
 	"github.com/CagoDev/cago/internal/store"
@@ -160,7 +163,7 @@ func recordFailure(st *store.Store, name vm.Name, err error) error {
 		return err
 	}
 	defer unlock()
-	return errors.Join(err, st.SaveState(name, store.State{State: vm.Stopped, Error: err.Error()}))
+	return errors.Join(err, st.SaveState(name, store.State{State: vm.Stopped, Err: err}))
 }
 
 // agentConfig returns the agent configuration of the virtual machine
@@ -171,11 +174,11 @@ func agentConfig(st *store.Store, name vm.Name, spec vm.Spec) (agent.Config, err
 	p := st.VMPaths(name)
 	privateKey, err := os.ReadFile(filepath.Join(st.SSHDir(), userKeyFile))
 	if err != nil {
-		return agent.Config{}, fmt.Errorf("user SSH key: %w", err)
+		return agent.Config{}, l10n.Wrap(err, msgUserKey, nil)
 	}
 	hostKey, err := os.ReadFile(p.KnownHosts)
 	if err != nil {
-		return agent.Config{}, fmt.Errorf("recorded SSH host key: %w", err)
+		return agent.Config{}, l10n.Wrap(err, msgHostKey, nil)
 	}
 	dir := bundledQEMUDir(st.RuntimeDir())
 	return agent.Config{
@@ -224,10 +227,30 @@ func growDisk(ctx context.Context, want vm.Size, current func(context.Context) (
 // disks only grow.
 func diskGrowth(current, want vm.Size) (bool, error) {
 	if want < current {
-		return false, fmt.Errorf("the disk cannot shrink: it has %v, the configuration asks for %v", current, want)
+		return false, l10n.NewError(msgDiskShrink, l10n.Data{"Current": current.String(), "Want": want.String()})
 	}
 	return want > current, nil
 }
+
+// The failures of the agent before it runs the virtual machine, which it
+// records in the runtime state.
+var (
+	msgDiskShrink = &i18n.Message{
+		ID:          "main.diskShrink",
+		Description: "Error: the disk of the virtual machine is larger than its configuration asks for, and disks cannot be made smaller. Current and Want are sizes such as 20GiB.",
+		Other:       "the disk cannot shrink: it has {{.Current}}, the configuration asks for {{.Want}}",
+	}
+	msgUserKey = &i18n.Message{
+		ID:          "main.userKey",
+		Description: "Error: the user's SSH key, with which cago logs in to the virtual machine, cannot be read. The reason follows after a colon.",
+		Other:       "user SSH key",
+	}
+	msgHostKey = &i18n.Message{
+		ID:          "main.hostKey",
+		Description: "Error: the SSH host key of the virtual machine that cago recorded when creating it cannot be read. The reason follows after a colon.",
+		Other:       "recorded SSH host key",
+	}
+)
 
 // machineConfig returns the QEMU configuration of the virtual machine with
 // the paths p and spec, run by the QEMU in dir.

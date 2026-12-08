@@ -119,7 +119,7 @@ func TestStateApplyFailedStartsTeardown(t *testing.T) {
 			if got != vm.Stopping {
 				t.Errorf("Apply(Failed) state = %v, want Stopping", got)
 			}
-			want := []vm.Event{vm.StateChanged{From: from, To: vm.Stopping, Error: "waiting for SSH: timed out"}}
+			want := []vm.Event{vm.StateChanged{From: from, To: vm.Stopping, Err: cause}}
 			if !reflect.DeepEqual(events, want) {
 				t.Errorf("Apply(Failed) events = %#v, want %#v", events, want)
 			}

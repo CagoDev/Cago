@@ -7,9 +7,65 @@ import (
 
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/nicksnyder/go-i18n/v2/i18n"
 
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
+)
+
+var (
+	msgNewTitle = &i18n.Message{
+		ID:          "tui.newTitle",
+		Description: "Title of the form that creates a virtual machine.",
+		Other:       "New virtual machine",
+	}
+	msgEditTitle = &i18n.Message{
+		ID:          "tui.editTitle",
+		Description: "Title of the form that edits the hardware of the virtual machine Name.",
+		Other:       "Edit {{.Name}}",
+	}
+	msgLabelName = &i18n.Message{
+		ID:          "tui.labelName",
+		Description: "Label of the field for the name of a virtual machine, left of the input. Short.",
+		Other:       "Name",
+	}
+	msgLabelCPUs = &i18n.Message{
+		ID:          "tui.labelCPUs",
+		Description: "Label of the field for the number of CPUs of a virtual machine, left of the input. Short.",
+		Other:       "CPUs",
+	}
+	msgLabelMemory = &i18n.Message{
+		ID:          "tui.labelMemory",
+		Description: "Label of the field for the memory size of a virtual machine, left of the input. Short.",
+		Other:       "Memory",
+	}
+	msgLabelDisk = &i18n.Message{
+		ID:          "tui.labelDisk",
+		Description: "Label of the field for the disk size of a virtual machine, left of the input. Short.",
+		Other:       "Disk",
+	}
+	msgNamePlaceholder = &i18n.Message{
+		ID:          "tui.namePlaceholder",
+		Description: "Shown in the empty name field: the characters a name may contain.",
+		Other:       "lowercase letters, digits and -",
+	}
+	msgCPUsNotNumber = &i18n.Message{
+		ID:          "tui.cpusNotNumber",
+		Description: "Error below the CPUs field when its value is not a whole number.",
+		Other:       "CPUs must be a whole number",
+	}
+	msgEditHint = &i18n.Message{
+		ID:          "tui.editHint",
+		Description: "Note below the form that edits a stopped virtual machine.",
+		Other:       "The disk can only grow.",
+	}
+	msgEditHintRunning = &i18n.Message{
+		ID:          "tui.editHintRunning",
+		Description: "Note below the form that edits the virtual machine Name while it runs.",
+		Other:       "The disk can only grow. {{.Name}} is running; changes take effect on its next start.",
+	}
 )
 
 // field is one input of a form.
@@ -24,6 +80,8 @@ type field struct {
 // one. Its fields are, in this order, the name (only when creating), CPUs,
 // memory and disk.
 type form struct {
+	// loc renders the texts.
+	loc *l10n.Localizer
 	// edit is the virtual machine being edited; zero when creating.
 	edit vm.Name
 	// current is the hardware of the virtual machine being edited.
@@ -46,32 +104,34 @@ func newInput(value string) textinput.Model {
 }
 
 // newCreateForm returns the form that creates a virtual machine, filled in
-// with the default hardware.
-func newCreateForm() form {
+// with the default hardware, with its texts in the language of loc.
+func newCreateForm(loc *l10n.Localizer) form {
 	spec := vm.DefaultSpec()
 	name := newInput("")
-	name.Placeholder = "lowercase letters, digits and -"
-	f := form{fields: []field{
-		{label: "Name", input: name},
-		{label: "CPUs", input: newInput(fmt.Sprint(spec.CPUs))},
-		{label: "Memory", input: newInput(spec.Memory.String())},
-		{label: "Disk", input: newInput(spec.Disk.String())},
+	name.Placeholder = loc.Text(msgNamePlaceholder, nil)
+	f := form{loc: loc, fields: []field{
+		{label: loc.Text(msgLabelName, nil), input: name},
+		{label: loc.Text(msgLabelCPUs, nil), input: newInput(fmt.Sprint(spec.CPUs))},
+		{label: loc.Text(msgLabelMemory, nil), input: newInput(spec.Memory.String())},
+		{label: loc.Text(msgLabelDisk, nil), input: newInput(spec.Disk.String())},
 	}}
 	f.fields[0].input.Focus()
 	return f
 }
 
 // newEditForm returns the form that edits the hardware of the virtual
-// machine described by info, filled in with its current hardware.
-func newEditForm(info app.Info) form {
+// machine described by info, filled in with its current hardware, with its
+// texts in the language of loc.
+func newEditForm(loc *l10n.Localizer, info app.Info) form {
 	f := form{
+		loc:     loc,
 		edit:    info.Name,
 		current: info.Spec,
 		running: info.State != vm.Stopped,
 		fields: []field{
-			{label: "CPUs", input: newInput(fmt.Sprint(info.Spec.CPUs))},
-			{label: "Memory", input: newInput(info.Spec.Memory.String())},
-			{label: "Disk", input: newInput(info.Spec.Disk.String())},
+			{label: loc.Text(msgLabelCPUs, nil), input: newInput(fmt.Sprint(info.Spec.CPUs))},
+			{label: loc.Text(msgLabelMemory, nil), input: newInput(info.Spec.Memory.String())},
+			{label: loc.Text(msgLabelDisk, nil), input: newInput(info.Spec.Disk.String())},
 		},
 	}
 	f.fields[0].input.Focus()
@@ -104,13 +164,16 @@ func (f form) update(msg tea.Msg) (form, tea.Cmd) {
 func (f form) view() string {
 	var b strings.Builder
 	if f.creating() {
-		b.WriteString("New virtual machine\n\n")
+		b.WriteString(f.loc.Text(msgNewTitle, nil))
 	} else {
-		fmt.Fprintf(&b, "Edit %s\n\n", f.edit)
+		b.WriteString(f.loc.Text(msgEditTitle, l10n.Data{"Name": f.edit.String()}))
 	}
+	b.WriteString("\n\n")
+	// The labels are aligned by their width on the screen, which differs
+	// from their length in bytes for most languages.
 	width := 0
 	for _, fl := range f.fields {
-		width = max(width, len(fl.label))
+		width = max(width, lipgloss.Width(fl.label))
 	}
 	for i, fl := range f.fields {
 		// Only the focused field shows the input with its cursor.
@@ -118,18 +181,18 @@ func (f form) view() string {
 		if i == f.focus {
 			marker, value = "> ", fl.input.View()
 		}
-		b.WriteString(marker + fl.label + strings.Repeat(" ", width-len(fl.label)+2) + value)
+		b.WriteString(marker + fl.label + strings.Repeat(" ", width-lipgloss.Width(fl.label)+2) + value)
 		b.WriteString("\n")
 		if fl.err != "" {
 			b.WriteString(strings.Repeat(" ", width+4) + fl.err + "\n")
 		}
 	}
 	if !f.creating() {
-		b.WriteString("\nThe disk can only grow.")
+		hint := f.loc.Text(msgEditHint, nil)
 		if f.running {
-			fmt.Fprintf(&b, " %s is running; changes take effect on its next start.", f.edit)
+			hint = f.loc.Text(msgEditHintRunning, l10n.Data{"Name": f.edit.String()})
 		}
-		b.WriteString("\n")
+		b.WriteString("\n" + hint + "\n")
 	}
 	return b.String()
 }
@@ -153,7 +216,7 @@ func (f form) submit() (_ form, name vm.Name, spec vm.Spec, ok bool) {
 		candidate := base
 		set(&candidate)
 		if err := check(candidate); err != nil {
-			f.fields[i].err = specText(err)
+			f.fields[i].err = f.loc.Error(err)
 			return
 		}
 		set(&spec)
@@ -163,7 +226,7 @@ func (f form) submit() (_ form, name vm.Name, spec vm.Spec, ok bool) {
 	if f.creating() {
 		n, err := vm.ParseName(strings.TrimSpace(f.fields[0].input.Value()))
 		if err != nil {
-			f.fields[0].err = err.Error()
+			f.fields[0].err = f.loc.Error(err)
 		}
 		name = n
 		i = 1
@@ -171,17 +234,17 @@ func (f form) submit() (_ form, name vm.Name, spec vm.Spec, ok bool) {
 		name = f.edit
 	}
 	if cpus, err := strconv.Atoi(strings.TrimSpace(f.fields[i].input.Value())); err != nil {
-		f.fields[i].err = "CPUs must be a whole number"
+		f.fields[i].err = f.loc.Text(msgCPUsNotNumber, nil)
 	} else {
 		checkField(i, func(s *vm.Spec) { s.CPUs = cpus })
 	}
 	if size, err := vm.ParseSize(strings.TrimSpace(f.fields[i+1].input.Value())); err != nil {
-		f.fields[i+1].err = err.Error()
+		f.fields[i+1].err = f.loc.Error(err)
 	} else {
 		checkField(i+1, func(s *vm.Spec) { s.Memory = size })
 	}
 	if size, err := vm.ParseSize(strings.TrimSpace(f.fields[i+2].input.Value())); err != nil {
-		f.fields[i+2].err = err.Error()
+		f.fields[i+2].err = f.loc.Error(err)
 	} else {
 		checkField(i+2, func(s *vm.Spec) { s.Disk = size })
 	}
@@ -191,10 +254,4 @@ func (f form) submit() (_ form, name vm.Name, spec vm.Spec, ok bool) {
 		}
 	}
 	return f, name, spec, true
-}
-
-// specText returns the message of err, an error of Spec.Validate or
-// Spec.ValidateUpdate, without the generic prefix.
-func specText(err error) string {
-	return strings.ReplaceAll(err.Error(), vm.ErrInvalidSpec.Error()+": ", "")
 }

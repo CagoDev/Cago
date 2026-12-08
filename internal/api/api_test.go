@@ -14,13 +14,14 @@ import (
 	"time"
 
 	"github.com/CagoDev/cago/internal/api"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
 func TestStatus(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
-		want := api.Status{State: vm.Stopping, Error: "boot timed out", PID: 4242}
+		want := api.Status{State: vm.Running, PID: 4242}
 		c := serve(t, &backend{status: want})
 
 		got, err := c.Status(context.Background())
@@ -29,6 +30,93 @@ func TestStatus(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("Status = %+v, want %+v", got, want)
+		}
+	})
+}
+
+func TestStatusKeepsATranslatableError(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		failure := fmt.Errorf("boot: %w", vm.ErrUnsupportedPath)
+		c := serve(t, &backend{status: api.Status{State: vm.Stopping, Err: failure, PID: 4242}})
+
+		got, err := c.Status(context.Background())
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		if got.State != vm.Stopping || got.PID != 4242 || got.Err == nil {
+			t.Fatalf("Status = %+v, want stopping, PID 4242 and an error", got)
+		}
+		checkTranslatable(t, got.Err, failure, "boot: unsupported host path")
+	})
+}
+
+// checkTranslatable checks that err, received over the wire, renders as
+// want in English and still holds the l10n messages of sent: it encodes
+// like sent.
+func checkTranslatable(t *testing.T, err, sent error, want string) {
+	t.Helper()
+	if got := l10n.New().Error(err); got != want {
+		t.Errorf("Localizer.Error = %q, want %q", got, want)
+	}
+	if got, want := encodedIDs(l10n.Encode(err)), encodedIDs(l10n.Encode(sent)); got == "" || got != want {
+		t.Errorf("received error has the messages %q, want %q", got, want)
+	}
+}
+
+// encodedIDs lists the message IDs in the chain of e.
+func encodedIDs(e *l10n.Encoded) string {
+	var ids []string
+	for ; e != nil; e = e.Cause {
+		if e.ID != "" {
+			ids = append(ids, e.ID)
+		}
+	}
+	return strings.Join(ids, " ")
+}
+
+func TestStatusJSON(t *testing.T) {
+	t.Parallel()
+	h := api.NewHandler(&backend{status: api.Status{State: vm.Stopping, Err: errors.New("boot timed out"), PID: 4242}})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/status", nil))
+	want := `{"state":"stopping","error":"boot timed out","failure":{"text":"boot timed out"},"pid":4242}` + "\n"
+	if rec.Body.String() != want {
+		t.Errorf("body = %s, want %s", rec.Body, want)
+	}
+}
+
+func TestStatusWithAnEmptyError(t *testing.T) {
+	t.Parallel()
+	h := api.NewHandler(&backend{status: api.Status{State: vm.Stopping, Err: errors.New(""), PID: 4242}})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/status", nil))
+	if want := `{"state":"stopping","pid":4242}` + "\n"; rec.Body.String() != want {
+		t.Errorf("body = %s, want %s", rec.Body, want)
+	}
+	var got api.Status
+	if err := json.Unmarshal([]byte(`{"state":"stopping","failure":{},"pid":4242}`), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Err != nil {
+		t.Errorf("Status with an empty failure: Err = %#v, want nil", got.Err)
+	}
+}
+
+func TestStatusFromAnOlderAgent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		// An agent of an earlier version sends the error only as text.
+		c := serveHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"state":"stopping","error":"boot timed out","pid":4242}`))
+		}))
+		got, err := c.Status(context.Background())
+		if err != nil {
+			t.Fatalf("Status: %v", err)
+		}
+		if got.State != vm.Stopping || got.PID != 4242 || got.Err == nil || l10n.New().Error(got.Err) != "boot timed out" {
+			t.Errorf("Status = %+v, want stopping, PID 4242, error boot timed out", got)
 		}
 	})
 }
@@ -250,5 +338,59 @@ func TestEnsureMountErrors(t *testing.T) {
 				checkRemoteError(t, err, tt.want, tt.backendErr.Error())
 			})
 		})
+	}
+}
+
+func TestRemoteErrorIsTranslatable(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		backendErr := fmt.Errorf("mount: %w", vm.ErrUnsupportedPath)
+		c := serve(t, &backend{ensureMount: func(context.Context, string) (string, error) { return "", backendErr }})
+
+		_, err := c.EnsureMount(context.Background(), `\\server\share`)
+		checkRemoteError(t, err, vm.ErrUnsupportedPath, backendErr.Error())
+		// The client adds English prefixes in front of the agent's error,
+		// which stays translatable.
+		checkTranslatable(t, err, backendErr, "ensure mount: agent: mount: unsupported host path")
+	})
+}
+
+func TestRemoteErrorFromAnOlderAgent(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		code string
+		want error
+	}{
+		{"not-running", api.ErrNotRunning},
+		{"unsupported-path", vm.ErrUnsupportedPath},
+		{"internal", nil},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				// An agent of an earlier version sends the message only as text.
+				c := serveHandler(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusConflict)
+					_, _ = w.Write([]byte(`{"code":"` + tc.code + `","message":"it broke"}`))
+				}))
+				err := c.Stop(context.Background())
+				checkRemoteError(t, err, tc.want, "it broke")
+				if got, want := l10n.New().Error(err), "stop: agent: it broke"; got != want {
+					t.Errorf("Localizer.Error = %q, want %q", got, want)
+				}
+			})
+		})
+	}
+}
+
+func TestErrorBodyJSON(t *testing.T) {
+	t.Parallel()
+	h := api.NewHandler(&backend{stop: func(context.Context) error { return errors.New("it broke") }})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/stop", nil))
+	want := `{"code":"internal","message":"it broke","failure":{"text":"it broke"}}` + "\n"
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != want {
+		t.Errorf("response = %d %s, want 500 %s", rec.Code, rec.Body, want)
 	}
 }

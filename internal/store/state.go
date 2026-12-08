@@ -8,8 +8,18 @@ import (
 	"io/fs"
 	"os"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
+
+// stateVersion is the newest format version of state.json, which this build
+// writes for a state with a failure. A state without one is written in
+// version 1, which an earlier version of Cago can read too. Both are read.
+//
+// Version 2 added the field "failure": the error in its l10n.Encode form,
+// next to its English text in "error", so that the error can be translated
+// when it is shown. Version 1 has only the text.
+const stateVersion = 2
 
 // State is the runtime state of a virtual machine, stored in
 // data/<name>/state.json. Only the agent of the virtual machine writes it.
@@ -18,9 +28,11 @@ type State struct {
 	State vm.State
 	// PID is the process ID of the agent, or 0 if no agent runs.
 	PID int
-	// Error describes why the virtual machine failed, so that it can be
-	// shown after the agent has exited. It is empty if nothing failed.
-	Error string
+	// Err is why the virtual machine failed, so that it can be shown after
+	// the agent has exited, or nil if nothing failed. Once loaded, it is an
+	// error restored by l10n.Decode, or, from a file of version 1, an error
+	// with the recorded text.
+	Err error
 }
 
 // stateFileV1 is the layout of state.json in format version 1.
@@ -31,6 +43,17 @@ type stateFileV1 struct {
 	Error   string   `json:"error,omitempty"`
 }
 
+// stateFileV2 is the layout of state.json in format version 2: Error is the
+// English text of the failure, for people reading the file, and Failure the
+// same error in its l10n.Encode form.
+type stateFileV2 struct {
+	Version int           `json:"version"`
+	State   vm.State      `json:"state"`
+	PID     int           `json:"pid"`
+	Error   string        `json:"error,omitempty"`
+	Failure *l10n.Encoded `json:"failure,omitempty"`
+}
+
 // SaveState replaces the runtime state of the virtual machine called name.
 // The file is replaced atomically: on error, the old state is kept.
 func (s *Store) SaveState(name vm.Name, state State) (err error) {
@@ -38,7 +61,14 @@ func (s *Store) SaveState(name vm.Name, state State) (err error) {
 	if err := checkName(name); err != nil {
 		return err
 	}
-	data, err := json.Marshal(stateFileV1{Version: formatVersion, State: state.State, PID: state.PID, Error: state.Error})
+	// Without a failure, the layout of version 1 holds everything, and an
+	// earlier version of Cago can still read the file.
+	var v any = stateFileV1{Version: 1, State: state.State, PID: state.PID}
+	if state.Err != nil && state.Err.Error() != "" {
+		v = stateFileV2{Version: stateVersion, State: state.State, PID: state.PID,
+			Error: state.Err.Error(), Failure: l10n.Encode(state.Err)}
+	}
+	data, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
@@ -74,7 +104,8 @@ func (s *Store) LoadState(name vm.Name) (State, error) {
 	return state, nil
 }
 
-// decodeState decodes the contents of state.json.
+// decodeState decodes the contents of state.json, of any version this build
+// reads.
 func decodeState(data []byte) (State, error) {
 	var header struct {
 		Version *int `json:"version"`
@@ -82,15 +113,28 @@ func decodeState(data []byte) (State, error) {
 	if err := json.Unmarshal(data, &header); err != nil {
 		return State{}, err
 	}
-	if _, err := checkVersion(header.Version); err != nil {
+	version, err := checkVersion(header.Version, stateVersion)
+	if err != nil {
 		return State{}, err
 	}
-	// Version 1 is the only format so far.
-	var f stateFileV1
+	if version == 1 {
+		var f stateFileV1
+		if err := decodeJSONStrict(data, &f); err != nil {
+			return State{}, err
+		}
+		return State{State: f.State, PID: f.PID, Err: l10n.Restore(nil, f.Error)}, nil
+	}
+	var f stateFileV2
+	if err := decodeJSONStrict(data, &f); err != nil {
+		return State{}, err
+	}
+	return State{State: f.State, PID: f.PID, Err: l10n.Restore(f.Failure, f.Error)}, nil
+}
+
+// decodeJSONStrict decodes the JSON document data into v. Unknown fields are
+// an error.
+func decodeJSONStrict(data []byte, v any) error {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&f); err != nil {
-		return State{}, err
-	}
-	return State{State: f.State, PID: f.PID, Error: f.Error}, nil
+	return dec.Decode(v)
 }

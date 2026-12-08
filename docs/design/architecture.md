@@ -112,6 +112,17 @@ echo hello | cago -d work -- cat
 
 命令行参数在到达 Cago 之前，已由 Windows 按其规则拆分。早于 7.3 的 PowerShell 在向外部程序传递含引号的参数时存在已知问题，这不在 Cago 的处理范围内。
 
+### 2.6 界面语言
+
+CLI 与 TUI 的文本支持多种语言。Cago 按以下顺序确定使用的语言，取第一个有翻译的语言；都没有时使用英文：
+
+1. 环境变量 `CAGO_LANG`，取值为 BCP 47 语言标签（如 `zh-CN`），也接受 POSIX locale 名称（如 `zh_CN.UTF-8`）。
+2. Windows 用户的显示语言（`GetUserPreferredUILanguages`），按用户设置的优先顺序。
+
+`LANG`、`LC_ALL` 等 POSIX 环境变量不参与选择：Windows 上的 Unix 风格 Shell（如 Git Bash）通常会设置它们，其取值不反映用户选择的显示语言。
+
+某条文本没有当前语言的翻译时，显示英文原文。日志、agent 与 CLI 之间的协议、以及虚拟机内程序的输出不翻译。
+
 ## 3. 相关项目
 
 | 项目 | 与 Cago 的关系 |
@@ -355,7 +366,7 @@ QEMU 的源码和构建配置位于 [CagoDev/QEMU](https://github.com/CagoDev/QE
 - 每个虚拟机的配置放在 `vms/<名称>/` 目录下。当前版本只有 `vm.yaml` 一个文件；以后增加的配置按用途使用固定的文件名（例如 `network.yaml`），除 `vm.yaml` 外均为可选文件，缺失时使用默认值。不采用"目录下所有文件按顺序合并"的方式，以便出错时可以直接定位到具体文件。
 - 虚拟机配置不继承全局配置，每个虚拟机的配置都是完整的。
 - 每个配置文件独立写入：先写入临时文件，再通过重命名替换原文件，避免写入中断时留下损坏的文件。
-- 每个配置文件都包含 `version` 字段，用于在格式变化时进行迁移；`state.json` 也包含该字段。
+- 每个配置文件都包含 `version` 字段，用于在格式变化时进行迁移；当前版本为 1。`state.json` 也包含该字段，但版本号独立于配置文件：版本 2 在记录失败原因的英文文本（`error`）之外，增加了同一错误的编码形式（`failure`），使界面能够按所选语言显示该原因（见 [code-structure.md](code-structure.md) §7.4）。只有记录了失败原因时才写入版本 2，其他情况仍写入版本 1，因为版本 1 已能完整表示这些状态。较早版本的 Cago 不能读取版本 2 的 `state.json`，会报告其版本高于所支持的版本；读取版本 1 的 `state.json` 时，`error` 中的文本按原样显示。
 - 配置文件采用严格解析：未知的字段、缺少 `version` 或版本高于当前支持的版本都会报错，避免拼写错误被忽略。
 
 `vm.yaml` 示例：
@@ -389,6 +400,7 @@ disk: 20GiB
 | TUI | `charm.land/bubbletea/v2`、`charm.land/lipgloss/v2`、`charm.land/bubbles/v2` | 表单使用 Bubbles 的文本输入组件，不引入额外的表单库 |
 | 可取消的标准输入 | `github.com/charmbracelet/ultraviolet`（Bubble Tea 的依赖） | 从 TUI 进入虚拟机时，会话结束后通过 `CancelIoEx` 取消对控制台的读取，避免残留的读取吞掉返回 TUI 后的第一次按键。命令行进入虚拟机时进程随会话结束而退出，不需要取消。没有使用 `github.com/muesli/cancelreader`：它在 Windows 上通过重叠 I/O 读取 `CONIN$`，已有读取进行时无法取消；ultraviolet 同步读取标准输入句柄并用 `CancelIoEx` 取消。两者在创建时都会修改控制台模式，因此 TUI 先在自身控制下启动虚拟机，虚拟机运行后才创建读取器并交出终端 |
 | YAML | `github.com/goccy/go-yaml` | `gopkg.in/yaml.v3` 已停止维护 |
+| 界面文本的翻译 | `github.com/nicksnyder/go-i18n/v2`（MIT）、`golang.org/x/text/language` | 支持 CLDR 复数规则；翻译文件与代码分离，提供提取与合并工具（`goi18n`，通过 `go.mod` 的 `tool` 指令固定版本）。备选 `golang.org/x/text/message`：其提取工具 `gotext` 仍处于实验状态，复数的写法也较繁琐。设计见 [code-structure.md](code-structure.md) §7 |
 | 日志 | `log/slog` | agent 以 JSON Lines 格式输出日志 |
 | SSH | `golang.org/x/crypto/ssh` | 进入虚拟机、目录挂载、密钥生成 |
 | 终端 | `golang.org/x/term` | raw 模式与终端尺寸 |

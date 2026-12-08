@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -147,5 +148,46 @@ func TestZeroName(t *testing.T) {
 	}
 	if n.IsZero() {
 		t.Error("ParseName(work): IsZero() = true, want false")
+	}
+}
+
+func TestParseNameErrorTexts(t *testing.T) {
+	t.Parallel()
+	tooLong := "a" + strings.Repeat("b", 32)
+	tests := []struct{ in, want string }{
+		{"", "invalid virtual machine name: name is empty"},
+		{tooLong, `invalid virtual machine name "` + tooLong + `": longer than 32 characters`},
+		{"Work", `invalid virtual machine name "Work": must start with a lowercase letter`},
+		{"my_vm", `invalid virtual machine name "my_vm": only lowercase letters, digits and '-' are allowed`},
+		{"con", `invalid virtual machine name "con": reserved device name on Windows`},
+	}
+	for _, tt := range tests {
+		_, err := vm.ParseName(tt.in)
+		if !errors.Is(err, vm.ErrInvalidName) {
+			t.Errorf("ParseName(%q) error = %v, want ErrInvalidName", tt.in, err)
+		}
+		if err == nil {
+			continue
+		}
+		if got := err.Error(); got != tt.want {
+			t.Errorf("ParseName(%q) error = %q, want %q", tt.in, got, tt.want)
+		}
+		if got := l10n.New().Error(err); got != tt.want {
+			t.Errorf("Localizer.Error(ParseName(%q)) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestZeroNameMarshalErrorText(t *testing.T) {
+	t.Parallel()
+	_, err := vm.Name{}.MarshalText()
+	if !errors.Is(err, vm.ErrInvalidName) {
+		t.Fatalf("MarshalText error = %v, want ErrInvalidName", err)
+	}
+	if got, want := l10n.New().Error(err), "invalid virtual machine name: name is empty"; got != want {
+		t.Errorf("Localizer.Error(MarshalText) = %q, want %q", got, want)
+	}
+	if got, want := l10n.New().Error(vm.ErrInvalidName), "invalid virtual machine name"; got != want {
+		t.Errorf("Localizer.Error(ErrInvalidName) = %q, want %q", got, want)
 	}
 }

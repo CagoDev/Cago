@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -13,7 +12,10 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -23,6 +25,8 @@ import (
 type model struct {
 	// perform turns a request into the command that carries it out.
 	perform func(request) tea.Cmd
+	// loc renders the texts.
+	loc     *l10n.Localizer
 	keys    keyMap
 	help    help.Model
 	styles  styles
@@ -70,11 +74,13 @@ type model struct {
 	problem string
 }
 
-// newModel returns the initial model.
-func newModel(perform func(request) tea.Cmd) model {
+// newModel returns the initial model, which shows its texts in the
+// language of loc.
+func newModel(loc *l10n.Localizer, perform func(request) tea.Cmd) model {
 	return model{
 		perform: perform,
-		keys:    newKeyMap(),
+		loc:     loc,
+		keys:    newKeyMap(loc),
 		help:    newHelp(),
 		styles:  newStyles(),
 		spinner: spinner.New(spinner.WithSpinner(spinner.Line)),
@@ -100,49 +106,135 @@ const (
 	opSave
 )
 
-// String returns the progressive form of o, such as "starting".
-func (o op) String() string {
-	switch o {
-	case opStart:
-		return "starting"
-	case opStop:
-		return "stopping"
-	case opDelete:
-		return "deleting"
-	case opSave:
-		return "saving"
-	}
-	return "busy"
+// opTexts are the messages about an operation.
+type opTexts struct {
+	// state shows the operation in the state column, such as "starting".
+	state *i18n.Message
+	// busy says that the operation is running on the virtual machine Name.
+	busy *i18n.Message
+	// done reports that the operation on the virtual machine Name has
+	// finished.
+	done *i18n.Message
+	// failed reports that the operation on the virtual machine Name failed
+	// for Reason.
+	failed *i18n.Message
 }
 
-// verb returns the verb for o, such as "start".
-func (o op) verb() string {
-	switch o {
-	case opStart:
-		return "start"
-	case opStop:
-		return "stop"
-	case opDelete:
-		return "delete"
-	case opSave:
-		return "save"
+var (
+	msgStateStarting = &i18n.Message{
+		ID:          "tui.stateStarting",
+		Description: "State column of the table while a virtual machine is being started; short.",
+		Other:       "starting",
 	}
-	return "change"
-}
+	msgStateStartingStage = &i18n.Message{
+		ID:          "tui.stateStartingStage",
+		Description: "State column of the table while a virtual machine is being started; Stage is the boot stage in a few words, such as \"waiting for SSH\".",
+		Other:       "starting ({{.Stage}})",
+	}
+	msgStateStopping = &i18n.Message{
+		ID:          "tui.stateStopping",
+		Description: "State column of the table while a virtual machine is being stopped; short.",
+		Other:       "stopping",
+	}
+	msgStateDeleting = &i18n.Message{
+		ID:          "tui.stateDeleting",
+		Description: "State column of the table while a virtual machine is being deleted; short.",
+		Other:       "deleting",
+	}
+	msgStateSaving = &i18n.Message{
+		ID:          "tui.stateSaving",
+		Description: "State column of the table while the hardware of a virtual machine is being saved; short.",
+		Other:       "saving",
+	}
 
-// done returns the past form of o, such as "Started".
-func (o op) done() string {
+	msgBusyStarting = &i18n.Message{ID: "tui.busyStarting", Description: "Status line, when a key asks for an operation on a virtual machine that is being started.", Other: "{{.Name}} is busy starting; wait for it to finish"}
+	msgBusyStopping = &i18n.Message{ID: "tui.busyStopping", Description: "Status line, when a key asks for an operation on a virtual machine that is being stopped.", Other: "{{.Name}} is busy stopping; wait for it to finish"}
+	msgBusyDeleting = &i18n.Message{ID: "tui.busyDeleting", Description: "Status line, when a key asks for an operation on a virtual machine that is being deleted.", Other: "{{.Name}} is busy deleting; wait for it to finish"}
+	msgBusySaving   = &i18n.Message{ID: "tui.busySaving", Description: "Status line, when a key asks for an operation on a virtual machine whose hardware is being saved.", Other: "{{.Name}} is busy saving; wait for it to finish"}
+
+	msgStarted = &i18n.Message{ID: "tui.started", Description: "Status line, after a virtual machine has been started.", Other: "Started {{.Name}}"}
+	msgStopped = &i18n.Message{ID: "tui.stopped", Description: "Status line, after a virtual machine has been stopped.", Other: "Stopped {{.Name}}"}
+	msgDeleted = &i18n.Message{ID: "tui.deleted", Description: "Status line, after a virtual machine has been deleted.", Other: "Deleted {{.Name}}"}
+	msgSaved   = &i18n.Message{ID: "tui.saved", Description: "Status line, after the hardware of a virtual machine has been saved.", Other: "Saved {{.Name}}"}
+
+	msgSavedRunning = &i18n.Message{
+		ID:          "tui.savedRunning",
+		Description: "Status line, after the hardware of a running virtual machine has been saved.",
+		Other:       "Saved {{.Name}}; the changes take effect on its next start",
+	}
+	msgStartAbandoned = &i18n.Message{
+		ID:          "tui.startAbandoned",
+		Description: "Status line, after the user cancelled waiting for a virtual machine to start.",
+		Other:       "Stopped waiting for {{.Name}} to start; it may still be starting",
+	}
+	msgCreated = &i18n.Message{
+		ID:          "tui.created",
+		Description: "Status line, after a virtual machine has been created.",
+		Other:       "Created {{.Name}}",
+	}
+	msgCreateCancelled = &i18n.Message{
+		ID:          "tui.createCancelled",
+		Description: "Status line, after the user cancelled the creation of a virtual machine.",
+		Other:       "Cancelled the creation of {{.Name}}",
+	}
+	msgLeft = &i18n.Message{
+		ID:          "tui.left",
+		Description: "Status line, after the shell of a virtual machine has ended; Code is the exit code of the shell.",
+		Other:       "Left {{.Name}} (exit code {{.Code}})",
+	}
+	msgListFailed = &i18n.Message{
+		ID:          "tui.listFailed",
+		Description: "Line below the table when the list of virtual machines cannot be read; Reason is the error.",
+		Other:       "Cannot read the virtual machines: {{.Reason}}",
+	}
+	msgListWarning = &i18n.Message{
+		ID:          "tui.listWarning",
+		Description: "Line below the table; Problems are the problems found while listing the virtual machines.",
+		Other:       "Warning: {{.Problems}}",
+	}
+	msgProblemSeparator = &i18n.Message{
+		ID:          "tui.problemSeparator",
+		Description: "Separates the problems in the warning line below the table, such as \"; \".",
+		Other:       "; ",
+	}
+	msgQuittingRefused = &i18n.Message{
+		ID:          "tui.quittingRefused",
+		Description: "Status line, when a key asks for an operation while Cago waits to quit.",
+		Other:       "Cago is quitting; no new operations are started",
+	}
+	msgQuitWaits = &i18n.Message{
+		ID:          "tui.quitWaits",
+		Description: "Status line, when the user asks to quit again while Cago waits for operations to end.",
+		Other:       "Cago quits once the running operations have ended",
+	}
+	msgStoppingAlready = &i18n.Message{
+		ID:          "tui.stoppingAlready",
+		Description: "Status line, when the user asks to stop a virtual machine that is stopping.",
+		Other:       "{{.Name}} is stopping already",
+	}
+	msgEnterStopping = &i18n.Message{
+		ID:          "tui.enterStopping",
+		Description: "Status line, when the user asks to enter the shell of a virtual machine that is stopping.",
+		Other:       "{{.Name}} is stopping; enter it once it has stopped",
+	}
+	msgEnterLater = &i18n.Message{
+		ID:          "tui.enterLater",
+		Description: "Status line, when the user asks to enter the shell of a virtual machine that is being started.",
+		Other:       "The shell of {{.Name}} opens once it has started",
+	}
+)
+
+// texts returns the messages about o, which is one of the op constants.
+func (o op) texts() opTexts {
 	switch o {
 	case opStart:
-		return "Started"
+		return opTexts{state: msgStateStarting, busy: msgBusyStarting, done: msgStarted, failed: msgStartFailed}
 	case opStop:
-		return "Stopped"
+		return opTexts{state: msgStateStopping, busy: msgBusyStopping, done: msgStopped, failed: msgStopFailed}
 	case opDelete:
-		return "Deleted"
-	case opSave:
-		return "Saved"
+		return opTexts{state: msgStateDeleting, busy: msgBusyDeleting, done: msgDeleted, failed: msgDeleteFailed}
 	}
-	return "Finished"
+	return opTexts{state: msgStateSaving, busy: msgBusySaving, done: msgSaved, failed: msgSaveFailed}
 }
 
 // task is an operation running on a virtual machine.
@@ -251,15 +343,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m = m.setBusy(msg.name, 0)
 		switch {
 		case msg.op == opStart && errors.Is(msg.err, context.Canceled):
-			m = m.report(fmt.Sprintf("Stopped waiting for %s to start; it may still be starting", msg.name))
+			m = m.report(m.text(msgStartAbandoned, msg.name))
 		case msg.err != nil:
-			m = m.fail(failure(msg.op.verb(), msg.name, msg.err))
+			m = m.fail(failure(m.loc, msg.op.texts().failed, msg.name, msg.err))
 		case t.enter && !m.quitting:
 			// Step 2 of entering: the virtual machine runs now.
 			m, list := m.report("").refresh()
 			return m, tea.Batch(list, m.perform(enterRequest{name: msg.name}))
 		default:
-			m = m.report(fmt.Sprintf("%s %s", msg.op.done(), msg.name))
+			m = m.report(m.text(msg.op.texts().done, msg.name))
 		}
 		return m.settle()
 	case createStartedMsg:
@@ -287,34 +379,31 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case msg.err == nil:
 			m.formOpen = false
 			m.selectNext = msg.name
-			m = m.report("Created " + msg.name.String())
+			m = m.report(m.text(msgCreated, msg.name))
 		case errors.Is(msg.err, context.Canceled):
 			m.formOpen = false
-			m = m.report("Cancelled the creation of " + msg.name.String())
+			m = m.report(m.text(msgCreateCancelled, msg.name))
 		default:
-			m = m.fail(failure("create", msg.name, msg.err))
+			m = m.fail(failure(m.loc, msgCreateFailed, msg.name, msg.err))
 		}
 		return m.settle()
 	case updateDoneMsg:
 		m = m.setBusy(msg.name, 0)
 		switch {
 		case msg.err != nil:
-			m = m.fail(failure("save", msg.name, msg.err))
+			m = m.fail(failure(m.loc, msgSaveFailed, msg.name, msg.err))
 		case msg.running:
-			m = m.report("Saved " + msg.name.String() + "; the changes take effect on its next start")
+			m = m.report(m.text(msgSavedRunning, msg.name))
 		default:
-			m = m.report("Saved " + msg.name.String())
+			m = m.report(m.text(msgSaved, msg.name))
 		}
 		return m.settle()
 	case sessionEndedMsg:
 		if msg.err != nil {
-			m = m.fail(failure("enter", msg.name, msg.err))
+			m = m.fail(failure(m.loc, msgEnterFailed, msg.name, msg.err))
 		} else {
-			text := fmt.Sprintf("Left %s (exit code %d)", msg.name, msg.result.ExitCode)
-			if msg.result.Notice != "" {
-				text += "; " + msg.result.Notice
-			}
-			m = m.report(text)
+			// The TUI mounts no directory, so MountSkipped is never set.
+			m = m.report(m.loc.Text(msgLeft, l10n.Data{"Name": msg.name.String(), "Code": msg.result.ExitCode}))
 		}
 		return m.refresh()
 	case spinner.TickMsg:
@@ -340,7 +429,7 @@ func (m model) listed(msg listedMsg) model {
 	}
 	m.listShown = msg.seq
 	if msg.err != nil {
-		m.problem = "Cannot read the virtual machines: " + msg.err.Error()
+		m.problem = m.loc.Text(msgListFailed, l10n.Data{"Reason": m.loc.Error(msg.err)})
 		return m
 	}
 	selected, _ := m.selected()
@@ -359,9 +448,10 @@ func (m model) listed(msg listedMsg) model {
 	if len(msg.problems) > 0 {
 		texts := make([]string, len(msg.problems))
 		for i, p := range msg.problems {
-			texts[i] = p.Error()
+			texts[i] = m.loc.Error(p)
 		}
-		m.problem = "Warning: " + strings.Join(texts, "; ")
+		problems := strings.Join(texts, m.loc.Text(msgProblemSeparator, nil))
+		m.problem = m.loc.Text(msgListWarning, l10n.Data{"Problems": problems})
 	}
 	return m
 }
@@ -385,7 +475,7 @@ func (m model) refresh() (model, tea.Cmd) {
 // listKey handles a key press on the list screen.
 func (m model) listKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	if m.quitting && key.Matches(msg, m.keys.New, m.keys.Edit, m.keys.Delete, m.keys.StartStop, m.keys.Enter) {
-		return m.report("Cago is quitting; no new operations are started"), nil
+		return m.report(m.loc.Text(msgQuittingRefused, nil)), nil
 	}
 	switch {
 	case key.Matches(msg, m.keys.Up):
@@ -398,7 +488,7 @@ func (m model) listKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 		case !ok:
 			return m, nil
 		case info.State == vm.Stopping:
-			return m.report(info.Name.String() + " is stopping already"), nil
+			return m.report(m.text(msgStoppingAlready, info.Name)), nil
 		case info.State == vm.Stopped:
 			return m.begin(info.Name, opStart, startRequest{name: info.Name})
 		}
@@ -406,11 +496,11 @@ func (m model) listKey(msg tea.KeyPressMsg) (model, tea.Cmd) {
 	case key.Matches(msg, m.keys.Enter):
 		return m.enter()
 	case key.Matches(msg, m.keys.New):
-		m.formOpen, m.form = true, newCreateForm()
+		m.formOpen, m.form = true, newCreateForm(m.loc)
 		return m.report(""), nil
 	case key.Matches(msg, m.keys.Edit):
 		if info, ok := m.idle(); ok {
-			m.formOpen, m.form = true, newEditForm(info)
+			m.formOpen, m.form = true, newEditForm(m.loc, info)
 			return m.report(""), nil
 		}
 	case key.Matches(msg, m.keys.Delete):
@@ -440,7 +530,7 @@ func (m model) enter() (model, tea.Cmd) {
 	}
 	if t, busy := m.busy[info.Name]; busy && t.op == opStart && !t.cancelled {
 		t.enter = true
-		return m.setTask(info.Name, t).report(fmt.Sprintf("The shell of %s opens once it has started", info.Name)), nil
+		return m.setTask(info.Name, t).report(m.text(msgEnterLater, info.Name)), nil
 	}
 	if info, ok = m.idle(); !ok {
 		return m, nil
@@ -449,7 +539,7 @@ func (m model) enter() (model, tea.Cmd) {
 	case vm.Running:
 		return m.report(""), m.perform(enterRequest{name: info.Name})
 	case vm.Stopping:
-		return m.report(info.Name.String() + " is stopping; enter it once it has stopped"), nil
+		return m.report(m.text(msgEnterStopping, info.Name)), nil
 	}
 	m, cmd := m.begin(info.Name, opStart, startRequest{name: info.Name})
 	t := m.busy[info.Name]
@@ -540,7 +630,7 @@ func (m model) quit(force bool) (model, tea.Cmd) {
 		return m, tea.Quit
 	}
 	if m.quitting {
-		return m.report("Cago quits once the running operations have ended"), nil
+		return m.report(m.loc.Text(msgQuitWaits, nil)), nil
 	}
 	m.quitting = true
 	if m.creation != nil {
@@ -603,7 +693,7 @@ func (m *model) idle() (app.Info, bool) {
 		return app.Info{}, false
 	}
 	if t, busy := m.busy[info.Name]; busy {
-		*m = m.report(fmt.Sprintf("%s is busy %s; wait for it to finish", info.Name, t.op))
+		*m = m.report(m.text(t.op.texts().busy, info.Name))
 		return app.Info{}, false
 	}
 	return info, true
@@ -631,6 +721,12 @@ func (m model) setTask(name vm.Name, t task) model {
 	busy[name] = t
 	m.busy = busy
 	return m
+}
+
+// text renders msg, whose only template field Name is the virtual machine
+// called name.
+func (m model) text(msg *i18n.Message, name vm.Name) string {
+	return m.loc.Text(msg, l10n.Data{"Name": name.String()})
 }
 
 // report shows text in the status line.

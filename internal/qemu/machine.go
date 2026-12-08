@@ -18,7 +18,6 @@ package qemu
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"os"
@@ -27,6 +26,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nicksnyder/go-i18n/v2/i18n"
+
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/netstack"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/vm"
@@ -54,11 +56,11 @@ var (
 	// errNotStarted is returned by methods that need a started machine.
 	errNotStarted = errors.New("qemu: machine not started")
 	// errExited ends a start that is cut short because QEMU exited.
-	errExited = errors.New("qemu: exited while starting")
+	errExited = l10n.NewError(msgExitedWhileStarting, nil)
 	// errStartTimeout ends a start that takes longer than startTimeout.
-	errStartTimeout = errors.New("timed out")
+	errStartTimeout = l10n.NewError(msgTimedOut, nil)
 	// errStopped ends a start that is cut short by Stop.
-	errStopped = errors.New("qemu: stopped while starting")
+	errStopped = l10n.NewError(msgStoppedWhileStarting, nil)
 )
 
 // Config describes a virtual machine to run.
@@ -170,13 +172,13 @@ func (m *Machine) launch(ctx context.Context) (cmd *exec.Cmd, netLn net.Listener
 			continue // rejected by commandLine
 		}
 		if *p, err = filepath.Abs(*p); err != nil {
-			return nil, nil, nil, fmt.Errorf("qemu: start: %w", err)
+			return nil, nil, nil, startFailed(err)
 		}
 	}
 
 	network, err := netstack.New(netstack.Options{MonotonicNanos: m.cfg.MonotonicNanos})
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("qemu: start: %w", err)
+		return nil, nil, nil, startFailed(err)
 	}
 	// exited closes the network from now on.
 	m.mu.Lock()
@@ -202,7 +204,7 @@ func listenLoopback(ctx context.Context) (net.Listener, error) {
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp4", "127.0.0.1:0")
 	if err != nil {
-		return nil, fmt.Errorf("qemu: start: %w", err)
+		return nil, startFailed(err)
 	}
 	return ln, nil
 }
@@ -233,19 +235,19 @@ func (m *Machine) startProcess(mac net.HardwareAddr, netPort uint16) (*exec.Cmd,
 	}
 	errLog, err := os.OpenFile(m.cfg.ErrorLog, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		return nil, nil, fmt.Errorf("qemu: start: %w", err)
+		return nil, nil, startFailed(err)
 	}
 	// QEMU has handles of its own once it has started.
 	defer errLog.Close()
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
-		return nil, nil, fmt.Errorf("qemu: start: %w", err)
+		return nil, nil, startFailed(err)
 	}
 	defer stdinR.Close()
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		_ = stdinW.Close()
-		return nil, nil, fmt.Errorf("qemu: start: %w", err)
+		return nil, nil, startFailed(err)
 	}
 	defer stdoutW.Close()
 
@@ -256,7 +258,7 @@ func (m *Machine) startProcess(mac net.HardwareAddr, netPort uint16) (*exec.Cmd,
 	cmd.SysProcAttr = sysProcAttr()
 	if err := cmd.Start(); err != nil {
 		_, _ = stdinW.Close(), stdoutR.Close()
-		return nil, nil, fmt.Errorf("qemu: start: %w", err)
+		return nil, nil, startFailed(err)
 	}
 	return cmd, pipeConn{r: stdoutR, w: stdinW}, nil
 }
@@ -361,7 +363,7 @@ func (m *Machine) connect(ctx context.Context, netLn net.Listener, qmpConn io.Re
 	qmp, err := newQMPClient(ctx, qmpConn)
 	if err != nil {
 		_ = netLn.Close()
-		return stepError(ctx, "QEMU sent no QMP greeting", err)
+		return stepError(ctx, msgNoQMPGreeting, err)
 	}
 	m.mu.Lock()
 	exiting := m.exiting
@@ -382,7 +384,7 @@ func (m *Machine) connect(ctx context.Context, netLn net.Listener, qmpConn io.Re
 	m.mu.Unlock()
 	netConn, err := acceptFrom(ctx, netLn, pid, m.peerPID)
 	if err != nil {
-		return stepError(ctx, "QEMU did not connect its network card", fmt.Errorf("qemu: connect network: %w", err))
+		return stepError(ctx, msgNoNetworkConnection, l10n.Wrap(err, msgConnectNetwork, nil))
 	}
 	// exited waits for the serving goroutine, so it must not be started
 	// once exited runs.
@@ -399,7 +401,7 @@ func (m *Machine) connect(ctx context.Context, netLn net.Listener, qmpConn io.Re
 
 	accel, err := queryAccelerator(ctx, qmp)
 	if err != nil {
-		return stepError(ctx, "QEMU did not answer query-accelerators", err)
+		return stepError(ctx, msgNoAcceleratorAnswer, err)
 	}
 	m.mu.Lock()
 	m.accel = accel
@@ -408,10 +410,12 @@ func (m *Machine) connect(ctx context.Context, netLn net.Listener, qmpConn io.Re
 }
 
 // stepError returns the error of a step of connect that failed with err:
-// if the step ran out of time, an error that names the step.
-func stepError(ctx context.Context, step string, err error) error {
+// if the step ran out of time, an error with the message step, which names
+// the step and has the field Timeout, that errors.Is reports as
+// errStartTimeout.
+func stepError(ctx context.Context, step *i18n.Message, err error) error {
 	if errors.Is(context.Cause(ctx), errStartTimeout) {
-		return fmt.Errorf("qemu: start: %s within %v: %w", step, startTimeout, errStartTimeout)
+		return l10n.Mark(errStartTimeout, step, l10n.Data{"Timeout": startTimeout.String()})
 	}
 	return startError(ctx, err)
 }
@@ -514,7 +518,7 @@ wait:
 	}
 
 	if err := m.killQEMU(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-		return fmt.Errorf("qemu: kill: %w", err)
+		return l10n.Wrap(err, msgKill, nil)
 	}
 	<-m.done
 	return nil
@@ -591,12 +595,9 @@ func (m *Machine) exited(waitErr error) {
 		m.exitErr = startErr
 	case starting && !stopped:
 		// Start returns this error too.
-		if waitErr == nil {
-			waitErr = errors.New("exit status 0")
-		}
-		m.exitErr = fmt.Errorf("%w: %v (see %s)", errExited, waitErr, m.cfg.ErrorLog)
+		m.exitErr = exitedWhileStarting(waitErr, m.cfg.ErrorLog)
 	case waitErr != nil && !stopped:
-		m.exitErr = fmt.Errorf("qemu: exited unexpectedly: %w (see %s)", waitErr, m.cfg.ErrorLog)
+		m.exitErr = exitedUnexpectedly(waitErr, m.cfg.ErrorLog)
 	}
 	close(m.done)
 }

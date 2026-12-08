@@ -2,12 +2,12 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
 	"github.com/CagoDev/cago/internal/api"
 	"github.com/CagoDev/cago/internal/guestssh"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -171,14 +171,14 @@ func (a *agent) sshClient(ctx context.Context) (*guestConn, error) {
 		return c, nil
 	}
 	if err := a.checkRunning(); err != nil {
-		return nil, fmt.Errorf("connect to the guest: %w", err)
+		return nil, l10n.Wrap(err, msgConnectGuest, nil)
 	}
 	client, err := a.connect(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("connect to the guest: %w", err)
+		return nil, l10n.Wrap(err, msgConnectGuest, nil)
 	}
 	if c = a.setClient(client); c == nil {
-		return nil, fmt.Errorf("connect to the guest: %w", api.ErrNotRunning)
+		return nil, l10n.Wrap(api.ErrNotRunning, msgConnectGuest, nil)
 	}
 	a.log.Info("SSH connection to the guest restored")
 	return c, nil

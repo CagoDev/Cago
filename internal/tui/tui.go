@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 )
 
 // Options holds what Run needs. All fields are required.
@@ -36,6 +37,8 @@ type Options struct {
 	// puts In into raw mode, and the entry point enables VT output on Out
 	// together with it, because the guest writes VT sequences.
 	NewTerminal func() *app.Terminal
+	// Localizer renders the texts of the TUI in the user's language.
+	Localizer *l10n.Localizer
 }
 
 // shutdownWait is how long Run waits, after the program has ended, for
@@ -58,11 +61,13 @@ func Run(ctx context.Context, opts Options) error {
 		return errors.New("tui: no console")
 	case opts.NewTerminal == nil:
 		return errors.New("tui: no NewTerminal")
+	case opts.Localizer == nil:
+		return errors.New("tui: no Localizer")
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	e := &env{ctx: ctx, opts: opts}
-	p := tea.NewProgram(newModel(e.perform),
+	p := tea.NewProgram(newModel(opts.Localizer, e.perform),
 		tea.WithContext(ctx), tea.WithInput(opts.In), tea.WithOutput(opts.Out))
 	_, err := p.Run()
 	cancel()

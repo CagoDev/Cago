@@ -1,0 +1,982 @@
+["agent.agentFor"]
+description = "Error: the background process for the virtual machine Name could not take charge of it, for example because another one runs it. The reason follows after a colon."
+hash = "sha1-29fed0e81da8fd2375816a367b0a4515f7ca9250"
+other = "{{.Name}} 的 agent"
+
+["agent.cloudInitFailed"]
+description = "Error: cloud-init in the virtual machine failed. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines."
+hash = "sha1-e07481ccde78e890bb0b31db2e1ab9e0bc4659e2"
+other = "cloud-init 失败，退出状态为 {{.Status}}：{{.Output}}"
+
+["agent.cloudInitKilled"]
+description = "Error: cloud-init in the virtual machine was killed, as when the system shuts down. Status is the exit status, a number; Output is the end of what cloud-init printed, possibly several lines."
+hash = "sha1-3c291094a268d5e9be2aecad6b179a97870ffb69"
+other = "cloud-init 被终止（退出状态 {{.Status}}）：{{.Output}}"
+
+["agent.connectGuest"]
+description = "Error: the agent could not connect to the system in the virtual machine. The reason follows after a colon."
+hash = "sha1-79489f5350b7f5c2fead61e3009a1501c0b5021e"
+other = "连接虚拟机内系统"
+
+["agent.connectSSHServer"]
+description = "Error: a connection to the SSH server in the virtual machine could not be made. The reason follows after a colon."
+hash = "sha1-aaef3eeb44b96219f266fd640e8cc58329fbed2d"
+other = "连接虚拟机内系统的 SSH 服务器"
+
+["agent.guestShutDown"]
+description = "Error: the system in the virtual machine shut down by itself before it was ready."
+hash = "sha1-11dab87e588fd66f2a38d78919d1e5dd563f7c85"
+other = "虚拟机内系统在启动过程中关机"
+
+["agent.mount"]
+description = "Error: the host directory Dir, a Windows path, could not be made available in the virtual machine. The reason follows after a colon."
+hash = "sha1-48c631177a67ca6c412d514c6dc88da1f8dd3849"
+other = "挂载 {{.Dir}}"
+
+["agent.mountNotReady"]
+description = "Error: making a host directory available in the virtual machine took longer than Timeout, a Go duration such as 1m0s."
+hash = "sha1-21189682eef048f26cd7c088eddbe5e527596cee"
+other = "挂载未在 {{.Timeout}} 内就绪"
+
+["agent.notRunningState"]
+description = "Error: an operation needs a running virtual machine. State is the state the virtual machine is in, as a fixed English word: stopped, starting or stopping."
+hash = "sha1-85aa314b91aec4581a08ade54378a2456585070d"
+other = "虚拟机未在运行（当前状态：{{.State}}）"
+
+["agent.prepare"]
+description = "Error: the work before starting the virtual machine Name, such as checking QEMU and growing the disk, failed. The reason follows after a colon."
+hash = "sha1-add1dc1f39b707b73c016f0224bf4cca865359a2"
+other = "准备虚拟机 {{.Name}}"
+
+["agent.shuttingDown"]
+description = "Error: an operation needs a running virtual machine, and the virtual machine is shutting down."
+hash = "sha1-687efc1530f1e4b1eb74ea05e6a076e3dc0262b3"
+other = "虚拟机未在运行（正在关闭）"
+
+["agent.sshNotReady"]
+description = "Error: the SSH server in the virtual machine did not answer within Timeout, a Go duration such as 5m0s. The last reason follows after a colon."
+hash = "sha1-43cac3cd23ed1573527633a10ac2957251372a0c"
+other = "虚拟机内系统的 SSH 服务器在 {{.Timeout}} 后仍未就绪"
+
+["agent.stopMachine"]
+description = "Error: stopping the virtual machine failed. The reason follows after a colon."
+hash = "sha1-74cde9f9040924da0072e6a5605f86fe2ec32c0f"
+other = "停止虚拟机"
+
+["agent.waitCloudInit"]
+description = "Error: waiting for cloud-init, which sets up the virtual machine on its first boot, failed. The reason follows after a colon."
+hash = "sha1-47c7e8400682810470b5e7466c621da4d3ed6458"
+other = "等待 cloud-init"
+
+["api.notRunning"]
+description = "Error: an operation needs a running virtual machine, and the virtual machine is not running."
+hash = "sha1-08edf16ae1e116e2dd0ec9b40c4dfad3c5da6d2e"
+other = "虚拟机未在运行"
+
+["app.agentExited"]
+description = "Why a start failed: the background process that runs the virtual machine (the agent) exited Count times without accepting connections."
+hash = "sha1-91edc2a85fb20efd69a3986986a51fb557e577fa"
+other = "agent 未能提供服务就退出了，共 {{.Count}} 次"
+
+["app.agentNoResponse"]
+description = "Why a start failed; the underlying error follows after a colon. Timeout is a duration such as 30s."
+hash = "sha1-078c93763477574a71f2dde5b4076f56e24c3724"
+other = "agent 在 {{.Timeout}} 内没有响应"
+
+["app.agentStillRunning"]
+description = "Why a delete failed; the underlying error follows after a colon. Timeout is a duration such as 1m30s."
+hash = "sha1-701c77a16dc81fddd5dccfe2c7a72553b574adfb"
+other = "{{.Timeout}} 后它的 agent 仍在运行"
+
+["app.busy"]
+hash = "sha1-bc6b43a628ebd4f788f4866e48207e6e8ed20d12"
+other = "虚拟机正忙"
+
+["app.connectFailed"]
+description = "Connecting to the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-bf8e6cf4823965e04b46cc83f3cc9513b773948d"
+other = "连接 {{.Name}}"
+
+["app.createDiskFailed"]
+description = "Creating the disk of a virtual machine failed; the reason follows after a colon."
+hash = "sha1-af1519d0a6b48d5ea68bfd74144efe9d8b7f4e83"
+other = "创建磁盘"
+
+["app.createFailed"]
+description = "Creating the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-2a763c379876e267d23bf9f8f4103990459d35c2"
+other = "创建 {{.Name}}"
+
+["app.deleteFailed"]
+description = "Deleting the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-075bcb96cc73ac39425327eb966c58e27cf85fea"
+other = "删除 {{.Name}}"
+
+["app.enterNeedsTerminal"]
+description = "\"enter\" is the name of a command and is not translated."
+hash = "sha1-9dac44ba9d482708910f4b835f25b94039b35237"
+other = "enter：交互式 Shell 需要终端"
+
+["app.generateHostKey"]
+description = "Generating the SSH host key of a new virtual machine failed; the reason follows after a colon."
+hash = "sha1-94a6a64d22baf524d7f3baeac603ffb6b785d9e6"
+other = "生成主机密钥"
+
+["app.launchAgentFailed"]
+description = "Launching the background process that runs the virtual machine failed; the reason follows after a colon."
+hash = "sha1-47dc409eca0d27b703bf22a2f2d2d0f8fb2e3b4c"
+other = "启动 agent"
+
+["app.lockStillHeld"]
+description = "Why a start failed. Timeout is a duration such as 1m30s."
+hash = "sha1-d697f6efc20d9f5cc565ad94c039721a7bb6a0a0"
+other = "{{.Timeout}} 后该虚拟机的锁仍被其他 agent 或操作持有"
+
+["app.mountFailed"]
+description = "Mounting the host directory Dir in the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-27f136381aa39b7212911faf8e2bbe4d270d3b4b"
+other = "在 {{.Name}} 中挂载 {{.Dir}}"
+
+["app.noCommand"]
+description = "A command was to be run in the virtual machine Name, but none was given."
+hash = "sha1-958ef700ad4118fe4519aa520decc53bbd4fa253"
+other = "在 {{.Name}} 中运行命令：未指定命令"
+
+["app.notRunning"]
+hash = "sha1-40fee9a4d428b8c6d44a64554287a38476d04b85"
+other = "虚拟机未在运行"
+
+["app.recordHostKey"]
+description = "Saving the SSH host key of a new virtual machine failed; the reason follows after a colon."
+hash = "sha1-07c35d76aed9994a307c023570a88497395ac039"
+other = "记录主机密钥"
+
+["app.recordedHostKey"]
+description = "The recorded SSH host key of the virtual machine could not be read; the reason follows after a colon."
+hash = "sha1-5d43247d27bb106d07382f27f89a621616c27bc1"
+other = "已记录的主机密钥"
+
+["app.runCommandFailed"]
+description = "Running the command in the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-6c3bc22f208a910ada61a8c11c0b77f7ead2d88e"
+other = "在 {{.Name}} 中运行命令"
+
+["app.shellFailed"]
+description = "The interactive shell in the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-711b0add9c381eb214d6b8590afab7331c154ac2"
+other = "在 {{.Name}} 中运行 Shell"
+
+["app.startFailed"]
+description = "Starting the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-1ebcca025afe9790edc4bc53a02a04650bd7e247"
+other = "启动 {{.Name}}"
+
+["app.stillRunning"]
+description = "Why a stop failed. Timeout is a duration such as 1m30s."
+hash = "sha1-e0eab3c9564544c942a83416b83ff85a423ea1f6"
+other = "{{.Timeout}} 后仍在运行"
+
+["app.stopFailed"]
+description = "Stopping the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-f6a3dd7de4a675a841352e8dde9960c488e86f78"
+other = "停止 {{.Name}}"
+
+["app.stoppedBeforeReady"]
+description = "Why a start failed."
+hash = "sha1-b23a6644c54611295e0109c2d60f879f411e71e6"
+other = "虚拟机在就绪之前停止了"
+
+["app.updateFailed"]
+description = "Changing the hardware of the virtual machine Name failed; the reason follows after a colon."
+hash = "sha1-208796cb1310462cb4e67c63d88849bee5fd37c7"
+other = "修改 {{.Name}}"
+
+["app.userKey"]
+description = "The user's SSH key could not be used; the reason follows after a colon."
+hash = "sha1-73e9d86c5de90ba93cd8e2f24e4c7c2926955e88"
+other = "用户 SSH 密钥"
+
+["app.userKeyAt"]
+description = "The user's SSH key in the file Path could not be read; the reason follows after a colon."
+hash = "sha1-c532ca1d603fa9f7d2dc898642f1953621a26fc1"
+other = "用户 SSH 密钥 {{.Path}}"
+
+["app.writeSeed"]
+description = "Writing the cloud-init data (the seed) of a new virtual machine failed; the reason follows after a colon."
+hash = "sha1-3f25968f2b18b7ce00c23f49d61592d37ea3c1b6"
+other = "写入 cloud-init 数据"
+
+["cli.commandNeedsName"]
+description = "Error: a command was given after -- without choosing a virtual machine with -d <name>."
+hash = "sha1-eab3cf54854286541555963f7711371da113834e"
+other = "运行命令需要用 -d <name> 指定虚拟机"
+
+["cli.interrupted"]
+description = "Error shown when the user pressed Ctrl-C or Ctrl-Break while the virtual machine was starting or a session ran."
+hash = "sha1-c2f6855a4ab1c06b74e848c8f52fa50b49c6d6fe"
+other = "已中断"
+
+["cli.mountSkipped"]
+description = "Shown when the current directory Dir, a Windows path, cannot be mounted in the virtual machine, so the shell starts in the home directory of the virtual machine instead."
+hash = "sha1-efed54127c93b45179caaf742ce587c3f8076365"
+other = "无法挂载 {{.Dir}}（不支持网络路径和设备路径），Shell 将在主目录中打开"
+
+["cli.noCommand"]
+description = "Error: the command line ends with -- and no command after it."
+hash = "sha1-72fc1829aa0188b707c0a70c1f0fcaec2a015c22"
+other = "-- 之后没有命令"
+
+["cli.noSuchVM"]
+description = "Error: there is no virtual machine called Name."
+hash = "sha1-e4bc61a66db8b491ff942d1791b260db17e88a02"
+other = "虚拟机 {{.Name}} 不存在"
+
+["cli.optionDNeedsName"]
+description = "Error: the option -d was given without the name of a virtual machine after it."
+hash = "sha1-1da29a73185d92ef71253a9e3c2542b9909f565b"
+other = "选项 -d 需要一个虚拟机名称"
+
+["cli.optionDTwice"]
+description = "Error: the option -d appears more than once on the command line."
+hash = "sha1-6f1332fa10b3ded59fdf9ea8650049c74ab503d0"
+other = "选项 -d 指定了多次"
+
+["cli.progress"]
+description = "A step of starting the virtual machine Name, shown on standard error while it boots. Stage is the step, such as \"Waiting for the virtual machine to boot\"."
+hash = "sha1-310d2090cf3e199cd624f75a6e0af381791f323f"
+other = "正在启动 {{.Name}}：{{.Stage}}"
+
+["cli.seeHelp"]
+description = "Shown after a mistake on the command line."
+hash = "sha1-89b5c7d8de1dbae4f94825a05ccb7c9eedffaeb9"
+other = "运行 'cago --help' 查看用法。"
+
+["cli.unexpectedArgument"]
+description = "Error: Argument, in double quotes, is a command-line argument that is not an option. A command to run must be written after --."
+hash = "sha1-88b1f37f2062c8dd6702f58743d4c072ba87ea44"
+other = "无法识别的参数 {{.Argument}}（要运行的命令应写在 -- 之后）"
+
+["cli.unknownOption"]
+description = "Error: Option is a command-line option that cago does not know, such as -x."
+hash = "sha1-af69493e1ee8e4426f8ccf2924d49cd3dffe5722"
+other = "未知选项 {{.Option}}"
+
+["cli.usage"]
+description = "The help of cago -h. Keep the command lines, the options and <name>, <command>, [args] untranslated, and align the descriptions in a column."
+hash = "sha1-4004490407a3afed4155200191ed26b1092e9d54"
+other = "用法：\n  cago                                打开 TUI\n  cago -d <name>                      在虚拟机 <name> 中打开 Shell，\n                                      位于当前目录（该目录会被挂载）\n  cago -d <name> -- <command> [args]  在虚拟机 <name> 中运行命令，\n                                      位于当前目录（该目录会被挂载）\n  cago -h | --help                    显示本帮助\n\n-- 之后的所有内容原样传给命令。\n\n用 -- 运行命令时的退出状态：命令自身的退出状态；Cago 本身出错时为 125；\n命令被信号 N 终止时为 128+N。"
+
+["l10n.cause"]
+description = "An error message followed by the error that caused it."
+hash = "sha1-1788568779174a49a5f99664d2042e2d84b742ec"
+other = "{{.Message}}：{{.Cause}}"
+
+["main.dataDir"]
+description = "Error: the data directory of cago cannot be created or opened. The reason follows after a colon."
+hash = "sha1-cf43c586a7124d84ae9a10873705b37aa3add8e4"
+other = "数据目录"
+
+["main.diskShrink"]
+description = "Error: the disk of the virtual machine is larger than its configuration asks for, and disks cannot be made smaller. Current and Want are sizes such as 20GiB."
+hash = "sha1-9ed042e37b49a655cf46fbfcfff4e42656b28376"
+other = "磁盘不能缩小：当前为 {{.Current}}，配置要求 {{.Want}}"
+
+["main.hostKey"]
+description = "Error: the SSH host key of the virtual machine that cago recorded when creating it cannot be read. The reason follows after a colon."
+hash = "sha1-38594fccc61fe6f44647a7e120579f0ba6f73150"
+other = "已记录的 SSH 主机密钥"
+
+["main.noDataDir"]
+description = "Error: the user's home directory, in which the data directory .cago is kept, is unknown. Env is the name of the environment variable that chooses the data directory instead. The reason follows after a colon."
+hash = "sha1-c76078af9eb9e9063e2ec0b35bbc7204a349cfc0"
+other = "无法确定数据目录（可设置 {{.Env}} 来指定）"
+
+["main.qemuMissing"]
+description = "Error: the QEMU that comes with cago, of version Version, is not installed in the directory Dir."
+hash = "sha1-ce24c675d00afb6a86dcad4504f5049d6bce8e43"
+other = "未安装内置的 QEMU {{.Version}}：{{.Dir}} 不存在"
+
+["main.qemuNotADirectory"]
+description = "Error: the QEMU that comes with cago, of version Version, is not installed: Dir, where it belongs, is a file."
+hash = "sha1-a7a5933439991b1994c36709d726010f557c6bc2"
+other = "未安装内置的 QEMU {{.Version}}：{{.Dir}} 不是目录"
+
+["main.qemuUnreadable"]
+description = "Error: the directory of the QEMU that comes with cago, of version Version, cannot be checked. The reason follows after a colon."
+hash = "sha1-6cbec024214a5f13b5ebfbea6a9f260b4ebcc7b3"
+other = "内置的 QEMU {{.Version}}"
+
+["main.startAgent"]
+description = "Error: the background process that runs the virtual machine Name could not be started. The reason follows after a colon."
+hash = "sha1-d4a486211c1dfe841c310cb0f2f0af27719f8a5d"
+other = "无法启动 {{.Name}} 的 agent"
+
+["main.userKey"]
+description = "Error: the user's SSH key, with which cago logs in to the virtual machine, cannot be read. The reason follows after a colon."
+hash = "sha1-3da4f979400ac0b09898a4a5ed243abe84588ab2"
+other = "用户 SSH 密钥"
+
+["qemu.baseImage"]
+description = "The base image file Path, from which the disk of a virtual machine is created, could not be used; the reason follows after a colon."
+hash = "sha1-df9bbafea1723810d1ab87ca38f8464c463dca67"
+other = "基础镜像 {{.Path}}"
+
+["qemu.connectNetwork"]
+description = "Connecting the network card of a virtual machine that is starting failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-d4d059096a05fbb5be4fa6c8a02471b80825dba1"
+other = "连接网络"
+
+["qemu.createDisk"]
+description = "Creating the disk of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-52bc3241a2feaa47d9fed1aac7eadd912d8fc2af"
+other = "创建磁盘"
+
+["qemu.createDiskAt"]
+description = "Creating the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-cd8e35aa5a99f82cc6eb8b3f8efcb11b43d5ddd5"
+other = "创建磁盘 {{.Path}}"
+
+["qemu.diskSizeOf"]
+description = "Reading the size of the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-79b5a2a1df96531046947607b863482940262565"
+other = "读取磁盘 {{.Path}} 的大小"
+
+["qemu.diskSmallerThanBase"]
+description = "The requested disk size is too small. Size and Base are sizes such as 20GiB."
+hash = "sha1-dbf6f9121e28e1ccda7973226e4b11406d7f92ec"
+other = "磁盘大小 {{.Size}} 小于基础镜像（{{.Base}}）"
+
+["qemu.exitedUnexpectedly"]
+description = "Why a running virtual machine ended: QEMU, the program that runs it, exited although nobody stopped it. Status is how it ended, such as \"exit status 1\", and is not translated; Log is the path of QEMU's error log. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-10e86fd4d8dc78bdcaa811912691b6893d99c79f"
+other = "QEMU 意外退出：{{.Status}}（参见 {{.Log}}）"
+
+["qemu.exitedWhileStarting"]
+description = "Why a virtual machine did not start: QEMU, the program that runs it, exited during the start. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-2a2b2d906f5fa26192dc044afffc0d150515c151"
+other = "QEMU 在启动过程中退出"
+
+["qemu.exitedWhileStartingStatus"]
+description = "Why a virtual machine did not start: QEMU, the program that runs it, exited during the start. Status is how it ended, such as \"exit status 1\", and is not translated; Log is the path of QEMU's error log. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-f76960e63943d52161b52dee40a6eb3476d0cc13"
+other = "QEMU 在启动过程中退出：{{.Status}}（参见 {{.Log}}）"
+
+["qemu.kill"]
+description = "Killing QEMU, the program that runs a virtual machine, failed while the virtual machine was being stopped; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-121d75122ad8ffdc5cf91602cd2ab8050231f7a8"
+other = "结束 QEMU 进程"
+
+["qemu.noAcceleratorAnswer"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. query-accelerators is the name of a QEMU command and is not translated. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-77ad44883795159191269ee9869785cb23aca5c7"
+other = "QEMU 在 {{.Timeout}} 内未响应 query-accelerators（超时）"
+
+["qemu.noNetworkConnection"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-3631c540ae7533c5ad6aed0a0adc0462b5716015"
+other = "QEMU 在 {{.Timeout}} 内未连接网卡（超时）"
+
+["qemu.noQMPGreeting"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. QMP is QEMU's control protocol. Timeout is a duration such as 1m0s. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-5f0402479ef73d8efb57efa20cceeec585ae0793"
+other = "QEMU 在 {{.Timeout}} 内未发送 QMP 欢迎消息（超时）"
+
+["qemu.notBundledBuild"]
+description = "The QEMU program found is not the one that comes with Cago. Line is the version line it printed, in quotes; BuildID is the name of the expected build. Neither is translated. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-26f0889007ea47823df547915b327bcbc5820f30"
+other = "{{.Line}} 不是 Cago 自带的 QEMU 构建版本（{{.BuildID}}）"
+
+["qemu.removeIncompleteDisk"]
+description = "Removing a disk file that could not be created completely failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-f2b851562507efa438b34a6205d16b71ff36aafc"
+other = "删除未完成的磁盘"
+
+["qemu.resizeDisk"]
+description = "Growing the disk of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-c60da6b585faa3785ac421e4248927421ab42970"
+other = "调整磁盘大小"
+
+["qemu.resizeDiskAt"]
+description = "Growing the disk file Path of a virtual machine failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-1c63b751f78c13c0658a38a2ee2bd5bb5ca82486"
+other = "调整磁盘 {{.Path}} 的大小"
+
+["qemu.start"]
+description = "Starting QEMU, the program that runs a virtual machine, failed; the reason follows after a colon. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-092256990909826aed52cf72c3590d9a752227d6"
+other = "启动 QEMU"
+
+["qemu.stoppedWhileStarting"]
+description = "Why a virtual machine did not start: it was stopped during the start. The \"qemu: \" prefix names the component; a translation may drop it."
+hash = "sha1-33ec551de1911118b78066a3e4cf5bc82f8563a7"
+other = "虚拟机在启动过程中被停止"
+
+["qemu.timedOut"]
+description = "Why the start of a virtual machine failed: a step of the start took too long. Shown on its own only rarely; the errors that name the step have messages of their own."
+hash = "sha1-cf06370caeef17137691187bcba28163efd41584"
+other = "超时"
+
+["tui.busyDeleting"]
+description = "Status line, when a key asks for an operation on a virtual machine that is being deleted."
+hash = "sha1-fdb7764c3f5dd5e509643e74324942f52ab0b8e9"
+other = "{{.Name}} 正在删除，请等待其完成"
+
+["tui.busySaving"]
+description = "Status line, when a key asks for an operation on a virtual machine whose hardware is being saved."
+hash = "sha1-4bc5bc5c497a71f97efccf752a18d3bc399824a6"
+other = "{{.Name}} 正在保存，请等待其完成"
+
+["tui.busyStarting"]
+description = "Status line, when a key asks for an operation on a virtual machine that is being started."
+hash = "sha1-a008f18780c0f7f56544033f83d6eebcd5ebf6f3"
+other = "{{.Name}} 正在启动，请等待其完成"
+
+["tui.busyStopping"]
+description = "Status line, when a key asks for an operation on a virtual machine that is being stopped."
+hash = "sha1-7336a5c8f9f71a61051f0694696015009dea1e41"
+other = "{{.Name}} 正在停止，请等待其完成"
+
+["tui.cancelling"]
+description = "Creation screen, after the user has cancelled the creation of a virtual machine."
+hash = "sha1-3e1fe4ee6750f88f540a70bb7a235bc32f044e9e"
+other = "正在取消…"
+
+["tui.columnCPUs"]
+description = "Column header of the table of virtual machines: the number of CPUs. Short, upper case where the language has it."
+hash = "sha1-042c416e4c0e911123067970095020d1504e9729"
+other = "CPU"
+
+["tui.columnDisk"]
+description = "Column header of the table of virtual machines: the disk size. Short, upper case where the language has it."
+hash = "sha1-778e7f2ac77d2c7a1c9635e82b10ab924eb6031d"
+other = "磁盘"
+
+["tui.columnLastError"]
+description = "Column header of the table of virtual machines: the last error of the virtual machine. Short, upper case where the language has it."
+hash = "sha1-8abc1130899849f359ffbd4cccd4a020abbb8dd3"
+other = "上次错误"
+
+["tui.columnMemory"]
+description = "Column header of the table of virtual machines: the memory size. Short, upper case where the language has it."
+hash = "sha1-5b2cc153170234b1de26e8f2056e87d8ad392852"
+other = "内存"
+
+["tui.columnName"]
+description = "Column header of the table of virtual machines: the name. Short, upper case where the language has it."
+hash = "sha1-c851fe3814d9c62dab9ac85f2834b5dfe0e73ea2"
+other = "名称"
+
+["tui.columnState"]
+description = "Column header of the table of virtual machines: the state, such as running. Short, upper case where the language has it."
+hash = "sha1-2df8423dcd5e832f224f33b9757889ab78fda7cd"
+other = "状态"
+
+["tui.confirmDelete"]
+description = "Question of the dialog that confirms the deletion of a stopped virtual machine."
+hash = "sha1-af40dfc106e18bb14cb15ee909cba5e44da96923"
+other = "删除 {{.Name}} 及其磁盘？"
+
+["tui.confirmDeleteRunning"]
+description = "Question of the dialog that confirms the deletion of a virtual machine that is not stopped."
+hash = "sha1-7c1782182d272b232be0af45a7674419abe1a5a8"
+other = "删除 {{.Name}} 及其磁盘？它正在运行，将先被停止。"
+
+["tui.cpusNotNumber"]
+description = "Error below the CPUs field when its value is not a whole number."
+hash = "sha1-24ebcf2e3546c8c4d00cd1358751a182cf14d556"
+other = "CPU 数量必须是整数"
+
+["tui.createCancelled"]
+description = "Status line, after the user cancelled the creation of a virtual machine."
+hash = "sha1-864c797bb5a7eaa746c5786479183a69c124fb90"
+other = "已取消创建 {{.Name}}"
+
+["tui.createFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why its creation failed."
+hash = "sha1-872d1861a7b36cb27a6eaab53e110bacba85c362"
+other = "无法创建 {{.Name}}：{{.Reason}}"
+
+["tui.created"]
+description = "Status line, after a virtual machine has been created."
+hash = "sha1-9d71e4dcfddc67db0e76003c41a964a20b59af4c"
+other = "已创建 {{.Name}}"
+
+["tui.creating"]
+description = "Title of the creation screen; Name is the virtual machine being created."
+hash = "sha1-18fafbdb9cf9705a672378d4343da5ec422b51d2"
+other = "正在创建 {{.Name}}"
+
+["tui.deleteFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why the deletion failed."
+hash = "sha1-026da6dcc1ca80108434a3403ef200fea8cc54e3"
+other = "无法删除 {{.Name}}：{{.Reason}}"
+
+["tui.deleted"]
+description = "Status line, after a virtual machine has been deleted."
+hash = "sha1-d255fa468895eb569570d27975fb1194e97efc3d"
+other = "已删除 {{.Name}}"
+
+["tui.downloading"]
+description = "Creation screen, while the base image is downloaded and its size is not known; Done is the amount downloaded, such as 1.5 MiB."
+hash = "sha1-88cf112bcc32bf170e735ba72fd8548921746cc1"
+other = "正在下载基础镜像：{{.Done}}"
+
+["tui.downloadingOf"]
+description = "Creation screen, while the base image is downloaded; Done and Total are amounts such as 1.5 MiB, Percent the percentage downloaded."
+hash = "sha1-04d4c84e8ec9d92c70ffe2b1300031dd20bde927"
+other = "正在下载基础镜像：{{.Done}} / {{.Total}}（{{.Percent}}%）"
+
+["tui.editHint"]
+description = "Note below the form that edits a stopped virtual machine."
+hash = "sha1-451e10fd17588f9926910d5e5700f957273f2fb2"
+other = "磁盘只能扩大。"
+
+["tui.editHintRunning"]
+description = "Note below the form that edits the virtual machine Name while it runs."
+hash = "sha1-97d9bed834921fa1dfc89f5c06823021a89f07c8"
+other = "磁盘只能扩大。{{.Name}} 正在运行，更改将在下次启动时生效。"
+
+["tui.editTitle"]
+description = "Title of the form that edits the hardware of the virtual machine Name."
+hash = "sha1-6119d865a066b2f6006088618fa8b450ba969b2d"
+other = "编辑 {{.Name}}"
+
+["tui.enterFailed"]
+description = "Status line and error dialog. Name is a virtual machine whose shell could not be entered, Reason why."
+hash = "sha1-2f595615275b417a2bb1dbc4a205fd8841cd36cd"
+other = "无法进入 {{.Name}}：{{.Reason}}"
+
+["tui.enterLater"]
+description = "Status line, when the user asks to enter the shell of a virtual machine that is being started."
+hash = "sha1-2e748d569b08040da7779b2f05fa4e74e3418f5a"
+other = "{{.Name}} 启动后将打开其 Shell"
+
+["tui.enterStopping"]
+description = "Status line, when the user asks to enter the shell of a virtual machine that is stopping."
+hash = "sha1-8391df438885eef4a932b3cf4baa3535ffe05fa9"
+other = "{{.Name}} 正在停止，请在停止后再进入"
+
+["tui.entering"]
+description = "Written to the console before the shell of the virtual machine Name starts; Cago is the program."
+hash = "sha1-34a3b68914b260b5d74643b843b71f57875079f8"
+other = "正在进入 {{.Name}}；退出 Shell 即可返回 Cago。"
+
+["tui.errorTitle"]
+description = "Title of the dialog that shows an error."
+hash = "sha1-7383b8f0977c1bc7400ccb94e0143b2606293ab1"
+other = "错误"
+
+["tui.keyCancel"]
+description = "Help bar, after the key n or esc: cancels the dialog, form or creation. One short word."
+hash = "sha1-6a7b11d75c80631bcb856250fe7fbb7419c60292"
+other = "取消"
+
+["tui.keyCancelStart"]
+description = "Help bar, after the key esc: cancels the start of the selected virtual machine. Short."
+hash = "sha1-f9f951e8adfb92d256c7e06e23ab0bf47ff04986"
+other = "取消启动"
+
+["tui.keyCreate"]
+description = "Help bar of the form that creates a virtual machine, after the key enter. One short word."
+hash = "sha1-6208b21a20ddf065320add7acd98e51b59402a43"
+other = "创建"
+
+["tui.keyDelete"]
+description = "Help bar, after the key d or y: deletes the virtual machine. One short word."
+hash = "sha1-4a4a05a2f5f4e0155075a0d322088b10eec7544f"
+other = "删除"
+
+["tui.keyDismiss"]
+description = "Help bar of the error dialog, after the key enter: closes the dialog. One short word."
+hash = "sha1-faef857b59f99c1b88266e5ee8d68dd3fd94fff6"
+other = "关闭"
+
+["tui.keyEdit"]
+description = "Help bar, after the key e: edits the selected virtual machine. One short word."
+hash = "sha1-98f24bec2d10dfc681224388215be31610719ea8"
+other = "编辑"
+
+["tui.keyMove"]
+description = "Help bar, after the key ↑/↓: moves the selection. One short word."
+hash = "sha1-cfd44c883b465567dfe3e3a61d2ee9f64330f5b8"
+other = "移动"
+
+["tui.keyNew"]
+description = "Help bar, after the key n: creates a new virtual machine. One short word."
+hash = "sha1-8d7bb537c211d4f136c922d806546204a4df92a1"
+other = "新建"
+
+["tui.keyNext"]
+description = "Help bar of a form, after the key tab: moves to the next field. One short word."
+hash = "sha1-7deb1b7d86e2e13f799cdf6dbe22c31cb3226d05"
+other = "下一项"
+
+["tui.keyPrevious"]
+description = "Help bar of a form, after the key shift+tab: moves to the previous field. One short word."
+hash = "sha1-b3efeff760584bc219f6d6497d555af8bb671d92"
+other = "上一项"
+
+["tui.keyQuit"]
+description = "Help bar, after the key q: quits Cago. One short word."
+hash = "sha1-268f58a0c6e9807c6b1af9cc45e33ee5a4bd8273"
+other = "退出"
+
+["tui.keySave"]
+description = "Help bar of the form that edits a virtual machine, after the key enter. One short word."
+hash = "sha1-8138c21e3dce1402ee25e546cf0ac52970a54473"
+other = "保存"
+
+["tui.keyShell"]
+description = "Help bar, after the key enter: opens the shell of the selected virtual machine. One short word."
+hash = "sha1-14e72cf80592783ec75785130e2e4f204e2e2b14"
+other = "Shell"
+
+["tui.keyStartStop"]
+description = "Help bar, after the key s: starts or stops the selected virtual machine. Short."
+hash = "sha1-2104d7940838d5970ddb95aa8c2de5970e6e0f05"
+other = "启动/停止"
+
+["tui.labelCPUs"]
+description = "Label of the field for the number of CPUs of a virtual machine, left of the input. Short."
+hash = "sha1-701a87aafcbf458f8aed8923cc9510a99a64b5c5"
+other = "CPU"
+
+["tui.labelDisk"]
+description = "Label of the field for the disk size of a virtual machine, left of the input. Short."
+hash = "sha1-d3542d70f986d46bc277695cdf3bed160e862f91"
+other = "磁盘"
+
+["tui.labelMemory"]
+description = "Label of the field for the memory size of a virtual machine, left of the input. Short."
+hash = "sha1-fabc4c6f5dce2c580eb9087695f903a6505870b1"
+other = "内存"
+
+["tui.labelName"]
+description = "Label of the field for the name of a virtual machine, left of the input. Short."
+hash = "sha1-d114286a8b2d0979038d23ace51fdd18df0a4393"
+other = "名称"
+
+["tui.left"]
+description = "Status line, after the shell of a virtual machine has ended; Code is the exit code of the shell."
+hash = "sha1-633fac20c1d1f8f23e860799ca5249f28f60f57d"
+other = "已退出 {{.Name}}（退出码 {{.Code}}）"
+
+["tui.listFailed"]
+description = "Line below the table when the list of virtual machines cannot be read; Reason is the error."
+hash = "sha1-5f0e66f90979f9edbad004fe4c13503c0b07f160"
+other = "无法读取虚拟机：{{.Reason}}"
+
+["tui.listWarning"]
+description = "Line below the table; Problems are the problems found while listing the virtual machines."
+hash = "sha1-3301cb82dcd64407f22a14b94e65647a30eca59d"
+other = "警告：{{.Problems}}"
+
+["tui.loading"]
+description = "Shown instead of the table until the list of virtual machines has arrived."
+hash = "sha1-e75e7bc04b6d9bbcd290db6a0b99a09058c913db"
+other = "加载中…"
+
+["tui.namePlaceholder"]
+description = "Shown in the empty name field: the characters a name may contain."
+hash = "sha1-99f0e702db34d24bca361128edc356be38002180"
+other = "小写字母、数字和 -"
+
+["tui.newTitle"]
+description = "Title of the form that creates a virtual machine."
+hash = "sha1-80fdca463226fbdd4d7ddc71bfe53364325cd53c"
+other = "新建虚拟机"
+
+["tui.noVMs"]
+description = "Shown instead of the table when there is no virtual machine; n is the key that creates one."
+hash = "sha1-df284efe06a463c19ed5565fe88b64a2e654023a"
+other = "还没有虚拟机。按 n 创建一个。"
+
+["tui.preparing"]
+description = "Creation screen, before the creation of a virtual machine has reported its first step."
+hash = "sha1-5ed419c498f3f10010371b027258964ab9cc033b"
+other = "准备中…"
+
+["tui.problemSeparator"]
+description = "Separates the problems in the warning line below the table, such as \"; \"."
+hash = "sha1-9ee3bd7d9708209808e099eda3b4920d1d7cd18f"
+other = "；"
+
+["tui.quitWaits"]
+description = "Status line, when the user asks to quit again while Cago waits for operations to end."
+hash = "sha1-1e6a561d934f8fa47a8a0d39061b5240116c4054"
+other = "正在运行的操作结束后，Cago 将退出"
+
+["tui.quittingRefused"]
+description = "Status line, when a key asks for an operation while Cago waits to quit."
+hash = "sha1-5c6cce6a53954d003d0aea20000f426648e7cc33"
+other = "Cago 正在退出，不再开始新的操作"
+
+["tui.readConsole"]
+description = "Error when the console cannot be read; the reason follows."
+hash = "sha1-e33a07c75dc5faf78dbf4a593c01000d4c40cdd6"
+other = "无法读取控制台"
+
+["tui.reasonBusy"]
+description = "Why an operation on a virtual machine failed; follows \"Could not start dev: \" and similar."
+hash = "sha1-26e0b75b7449fe2ee6ca1b953e69e005fb509d8c"
+other = "另一个操作正在使用它，请稍后重试"
+
+["tui.reasonCancelled"]
+description = "Why an operation on a virtual machine failed: the user cancelled it."
+hash = "sha1-100d32c61722f73f8fcade0f53548d2e44ddfb3f"
+other = "已取消"
+
+["tui.reasonExists"]
+description = "Why an operation on a virtual machine failed; follows \"Could not create dev: \" and similar."
+hash = "sha1-5a99490749d840d107d4f3a5b8d18a6944bd695c"
+other = "已存在同名的虚拟机"
+
+["tui.reasonNotFound"]
+description = "Why an operation on a virtual machine failed; follows \"Could not start dev: \" and similar."
+hash = "sha1-9fd8fabbf07f7e126da29ccd6cfdee838ffe05e4"
+other = "它已不存在"
+
+["tui.reasonNotRunning"]
+description = "Why an operation on a virtual machine failed; follows \"Could not enter dev: \" and similar."
+hash = "sha1-67fa395d72cbdfb498844336f0ad29754610a0ec"
+other = "它没有在运行"
+
+["tui.saveFailed"]
+description = "Status line and error dialog. Name is a virtual machine whose hardware could not be saved, Reason why."
+hash = "sha1-443e62e05a418b0aa39e914591abac7cbf4a3d1c"
+other = "无法保存 {{.Name}}：{{.Reason}}"
+
+["tui.saved"]
+description = "Status line, after the hardware of a virtual machine has been saved."
+hash = "sha1-e953a11caeaaca6409ce52b162f128611a05889e"
+other = "已保存 {{.Name}}"
+
+["tui.savedRunning"]
+description = "Status line, after the hardware of a running virtual machine has been saved."
+hash = "sha1-065de928149044f73669d2ec2849b2efd0657ffe"
+other = "已保存 {{.Name}}，更改将在下次启动时生效"
+
+["tui.stageProgress"]
+description = "Written to the console while a virtual machine boots before its shell starts; Stage describes the boot stage, such as \"Creating the disk\"."
+hash = "sha1-ccca8e0f76e3e79e12fdb9821b1c1c08207538f7"
+other = "{{.Stage}}…"
+
+["tui.stageShortCreatingDisk"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the disk is created. A few words."
+hash = "sha1-3bdbe8f44f856d84338e318178cfff8f6a1f7484"
+other = "创建磁盘"
+
+["tui.stageShortDownloadingImage"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the base image is downloaded. A few words."
+hash = "sha1-f3e44efd536557d329e5893e7368bab1c84b6e9f"
+other = "下载镜像"
+
+["tui.stageShortProvisioning"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is set up on its first boot. A few words."
+hash = "sha1-4ef22e16527c468fd82b4a6e38d661e87d6b9314"
+other = "首次启动配置"
+
+["tui.stageShortStartingVM"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is started. A few words."
+hash = "sha1-346688dd5d7e1f561878b38a1a798a58cc3cb0de"
+other = "启动虚拟机"
+
+["tui.stageShortWaitingForSSH"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": waiting until the virtual machine accepts SSH. A few words."
+hash = "sha1-c1021fb77f47c6ce05e72986a2a618f0ce5556ca"
+other = "等待 SSH"
+
+["tui.startAbandoned"]
+description = "Status line, after the user cancelled waiting for a virtual machine to start."
+hash = "sha1-91cca706c2510d57a69b9cabd23ab77d06bd3f10"
+other = "已不再等待 {{.Name}} 启动，它可能仍在启动中"
+
+["tui.startFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why the start failed."
+hash = "sha1-0b1cbc7884f6f93fbd12756e2cf7cbe842ce21d1"
+other = "无法启动 {{.Name}}：{{.Reason}}"
+
+["tui.started"]
+description = "Status line, after a virtual machine has been started."
+hash = "sha1-029f9d5092b71cf36bc4c0269c0eed7ac47088f6"
+other = "已启动 {{.Name}}"
+
+["tui.stateDeleting"]
+description = "State column of the table while a virtual machine is being deleted; short."
+hash = "sha1-db29424447a875d425fbac081088a199a1542407"
+other = "删除中"
+
+["tui.stateSaving"]
+description = "State column of the table while the hardware of a virtual machine is being saved; short."
+hash = "sha1-ced8b65e16182169912f06f6202e8ae0bdd8318d"
+other = "保存中"
+
+["tui.stateStarting"]
+description = "State column of the table while a virtual machine is being started; short."
+hash = "sha1-b10e5ca8bcb0ad7cbe11e473ea8cb8931c15e6da"
+other = "启动中"
+
+["tui.stateStartingStage"]
+description = "State column of the table while a virtual machine is being started; Stage is the boot stage in a few words, such as \"waiting for SSH\"."
+hash = "sha1-882ea2359a987e9b7f2b19b675abdfc7ca9f374e"
+other = "启动中（{{.Stage}}）"
+
+["tui.stateStopping"]
+description = "State column of the table while a virtual machine is being stopped; short."
+hash = "sha1-dabc6ca47215cd337a979441b92e7c010ee6332f"
+other = "停止中"
+
+["tui.stopFailed"]
+description = "Status line and error dialog. Name is a virtual machine, Reason why the stop failed."
+hash = "sha1-2b96871ad6a06efdc248752334ab4eed1ed9fcdb"
+other = "无法停止 {{.Name}}：{{.Reason}}"
+
+["tui.stopped"]
+description = "Status line, after a virtual machine has been stopped."
+hash = "sha1-333997092e071128a37fb1ff542b56028767cab3"
+other = "已停止 {{.Name}}"
+
+["tui.stoppingAlready"]
+description = "Status line, when the user asks to stop a virtual machine that is stopping."
+hash = "sha1-cf23eef044005d6f475e428f221abef21c10e3cb"
+other = "{{.Name}} 已在停止中"
+
+["tui.title"]
+description = "Title of the list screen."
+hash = "sha1-ee77b3fdff3cb182a06b032bd5f299ea7fc05880"
+other = "Cago — 虚拟机"
+
+["tui.waitingToQuit"]
+description = "Line shown while Cago waits for Count operations to end before it quits; ctrl+c is a key."
+hash = "sha1-46066eb227f03b38c6c1e495ad65b4cadbe90e22"
+other = "正在等待 {{.Count}} 个操作完成；再按一次 ctrl+c 立即退出"
+
+["vm.cpusOutOfRange"]
+description = "Shown next to the CPUs field of a virtual machine. Min, Max and Got are numbers."
+hash = "sha1-ff9f90aae4f0e55ec86f84e8eefa9036aa1fa734"
+other = "CPU 数量必须在 {{.Min}} 到 {{.Max}} 之间，输入的是 {{.Got}}"
+
+["vm.diskOutOfRange"]
+description = "Shown next to the disk field of a virtual machine. Min, Max and Got are sizes such as 10GiB."
+hash = "sha1-132250eab50d35ef62965760a85b76a3abf9e043"
+other = "磁盘必须在 {{.Min}} 到 {{.Max}} 之间，输入的是 {{.Got}}"
+
+["vm.diskShrink"]
+hash = "sha1-d7c9f99108befe0fedede22600c128fa31ff0ef1"
+other = "磁盘大小不能缩小"
+
+["vm.diskShrinkFromTo"]
+description = "Shown next to the disk field when a smaller disk size was entered. From and To are sizes such as 64GiB."
+hash = "sha1-ecf9f1e101208203b476c1a7cfcf40529163d896"
+other = "磁盘大小不能缩小：从 {{.From}} 改为 {{.To}}"
+
+["vm.dotComponent"]
+description = "Path is a Windows path in double quotes, with each backslash doubled; Component is \".\" or \"..\" in double quotes."
+hash = "sha1-cb57c5f40c10db6366d1f4c94cc854879a83921b"
+other = "宿主机路径 {{.Path}} 包含 {{.Component}} 路径段"
+
+["vm.invalidName"]
+hash = "sha1-912a794fa3a877027f22a4714f74c42966a0155d"
+other = "虚拟机名称无效"
+
+["vm.invalidSpec"]
+hash = "sha1-fb5f97754a14578166434a26eea8f20ce390258e"
+other = "虚拟机规格无效"
+
+["vm.memoryOutOfRange"]
+description = "Shown next to the memory field of a virtual machine. Min, Max and Got are sizes such as 512MiB."
+hash = "sha1-51acce897030086a97125a4d837c5a10de1c278f"
+other = "内存必须在 {{.Min}} 到 {{.Max}} 之间，输入的是 {{.Got}}"
+
+["vm.nameChars"]
+description = "Name is the rejected name in double quotes. The letters are the ASCII letters a to z."
+hash = "sha1-ae8e3d5db0a2c6a6e2aa3c41ee2be97e172f4046"
+other = "虚拟机名称 {{.Name}} 无效：只允许使用小写字母、数字和 '-'"
+
+["vm.nameEmpty"]
+hash = "sha1-83436868efefeac6b064a143eef18d122b41d715"
+other = "虚拟机名称无效：名称为空"
+
+["vm.nameFirstChar"]
+description = "Name is the rejected name in double quotes."
+hash = "sha1-c6504a16357f88bdcf992515ace3c49183fca4f6"
+other = "虚拟机名称 {{.Name}} 无效：必须以小写字母开头"
+
+["vm.nameReserved"]
+description = "Name is the rejected name in double quotes, such as \"con\" or \"lpt1\"."
+hash = "sha1-1c55733b9a3eedbc7e8d0c24a0e4d962ff78c531"
+other = "虚拟机名称 {{.Name}} 无效：这是 Windows 保留的设备名"
+
+["vm.nameTooLong"]
+description = "Name is the rejected name in double quotes; Max is a number."
+hash = "sha1-529fef50b70efae03528ba2fedaef8b1b42a6a41"
+other = "虚拟机名称 {{.Name}} 无效：长度超过 {{.Max}} 个字符"
+
+["vm.networkPath"]
+description = "Path is a Windows path in double quotes, with each backslash doubled."
+hash = "sha1-9cc983631065d44f745a3c51837ee471f81eb76b"
+other = "不支持的宿主机路径：{{.Path}} 是网络路径或设备路径"
+
+["vm.relativePath"]
+description = "Path is a Windows path in double quotes, with each backslash doubled."
+hash = "sha1-73cf18f4a93b149d4af228722d3ea48f445249d9"
+other = "宿主机路径 {{.Path}} 不是以盘符开头的绝对路径"
+
+["vm.sizeSyntax"]
+description = "Size is the rejected text in double quotes, such as \"4GB\". B, KiB, MiB, GiB and TiB are unit symbols that must be typed as shown."
+hash = "sha1-b97bceb6031925a694c7c551f4001da7ce3c461a"
+other = "大小 {{.Size}} 无效：应为整数后接 B、KiB、MiB、GiB 或 TiB"
+
+["vm.sizeTooLarge"]
+description = "Size is the rejected text in double quotes, such as \"99999TiB\"."
+hash = "sha1-313bbd451b373aff51ce525871ca12d1b9354744"
+other = "大小 {{.Size}} 无效：数值过大"
+
+["vm.stageCreatingDisk"]
+description = "Boot stage of a virtual machine."
+hash = "sha1-f9ae3f62f3150c8cce18ca9a7d3151608e0f8452"
+other = "正在创建磁盘"
+
+["vm.stageDownloadingImage"]
+description = "Boot stage of a virtual machine."
+hash = "sha1-83bbfad5c10ff763d3081487193fdc6292ac75d7"
+other = "正在下载基础镜像"
+
+["vm.stageProvisioning"]
+description = "Boot stage of a virtual machine."
+hash = "sha1-ad04aebf2167920b424ee4e10fe92f811f2943d3"
+other = "正在配置虚拟机（首次启动）"
+
+["vm.stageStartingVM"]
+description = "Boot stage of a virtual machine."
+hash = "sha1-4a5c399952e48e78869ec1909120a0c1b3bd3348"
+other = "正在启动虚拟机"
+
+["vm.stageWaitingForSSH"]
+description = "Boot stage of a virtual machine."
+hash = "sha1-9b8d24a5ce1abaa4f7210d08eaa25995b3c46a42"
+other = "正在等待虚拟机启动"
+
+["vm.stateRunning"]
+description = "State of a virtual machine, shown in a table column."
+hash = "sha1-37935734c5e2927282f1c351cd6e23c4b6d7b3e9"
+other = "运行中"
+
+["vm.stateStarting"]
+description = "State of a virtual machine, shown in a table column."
+hash = "sha1-215c5ca325e2b7c349c4b0dc27e7eb8941f0d4d1"
+other = "启动中"
+
+["vm.stateStopped"]
+description = "State of a virtual machine, shown in a table column."
+hash = "sha1-80f77a3296db868c6d6a8a95873f8881c800151d"
+other = "已停止"
+
+["vm.stateStopping"]
+description = "State of a virtual machine, shown in a table column."
+hash = "sha1-d5fedc88728b1a595631a9ee6b1d961844da6be2"
+other = "停止中"
+
+["vm.unsupportedPath"]
+hash = "sha1-77c71b45437f12be454bf6295cce55ca4d1395e6"
+other = "不支持的宿主机路径"

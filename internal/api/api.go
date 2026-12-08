@@ -6,7 +6,7 @@
 // caller (in production a named pipe). An agent serves exactly one virtual
 // machine, so requests do not name it. The routes are:
 //
-//	GET  /v1/status  200 {"state":"running","error":"...","pid":1234}
+//	GET  /v1/status  200 {"state":"stopping","error":"...","failure":{...},"pid":1234}
 //	POST /v1/mounts  {"hostDir":"E:\\Project"} -> 200 {"guestDir":"/mnt/e/Project"}
 //	                 (at most 64 KiB, one object, no other fields,
 //	                 non-empty hostDir; otherwise "bad-request")
@@ -26,10 +26,18 @@
 // than a clean end.
 //
 // Errors are reported with a non-2xx status and the body
-// {"code":C,"message":M}, where C is one of "not-running" (409),
-// "unsupported-path" (422), "bad-request" (400) or "internal" (500) and M is
-// the agent's error text. Client turns "not-running" into an error matching
+// {"code":C,"message":M,"failure":F}, where C is one of "not-running" (409),
+// "unsupported-path" (422), "bad-request" (400) or "internal" (500), M is
+// the agent's error text and F, which a bad request has not, the same error
+// in its l10n.Encode form. Client turns "not-running" into an error matching
 // ErrNotRunning and "unsupported-path" into one matching vm.ErrUnsupportedPath.
+//
+// Errors are sent in both forms wherever they occur, also as "error" and
+// "failure" in a status and in a vm.StateChanged event: the text for people
+// and programs that read the JSON, the encoded form so that the receiver can
+// translate the error (see l10n.Decode). A receiver given only the text, as
+// an agent of an earlier version sends it, uses the text as the error's
+// message.
 package api
 
 import (
@@ -42,17 +50,48 @@ import (
 	"net"
 	"net/http"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
 // Status is a snapshot of the virtual machine served by an agent.
 type Status struct {
 	// State is the current lifecycle state.
-	State vm.State `json:"state"`
-	// Error describes the failure carried by the last state change, if any.
-	Error string `json:"error,omitempty"`
+	State vm.State
+	// Err is the failure carried by the last state change, or nil if there
+	// is none.
+	Err error
 	// PID is the process ID of the agent.
-	PID int `json:"pid"`
+	PID int
+}
+
+// statusJSON is the JSON form of Status: Error is the English text of
+// Status.Err and Failure its l10n.Encode form.
+type statusJSON struct {
+	State   vm.State      `json:"state"`
+	Error   string        `json:"error,omitempty"`
+	Failure *l10n.Encoded `json:"failure,omitempty"`
+	PID     int           `json:"pid"`
+}
+
+// MarshalJSON implements json.Marshaler.
+func (s Status) MarshalJSON() ([]byte, error) {
+	j := statusJSON{State: s.State, PID: s.PID}
+	if s.Err != nil && s.Err.Error() != "" {
+		j.Error, j.Failure = s.Err.Error(), l10n.Encode(s.Err)
+	}
+	return json.Marshal(j)
+}
+
+// UnmarshalJSON implements json.Unmarshaler. An agent of an earlier version
+// sends only the text of the error (see l10n.Restore).
+func (s *Status) UnmarshalJSON(data []byte) error {
+	var j statusJSON
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	*s = Status{State: j.State, Err: l10n.Restore(j.Failure, j.Error), PID: j.PID}
+	return nil
 }
 
 // Backend is implemented by the agent and serves the requests of clients.

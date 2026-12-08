@@ -104,11 +104,7 @@ func (s State) Apply(in Input) (State, []Event, error) {
 	if next == s {
 		return s, nil, nil
 	}
-	ev := StateChanged{From: s, To: next}
-	if in.err != nil {
-		ev.Error = in.err.Error()
-	}
-	return next, []Event{ev}, nil
+	return next, []Event{StateChanged{From: s, To: next, Err: in.err}}, nil
 }
 
 // next returns the state that follows s on in, and whether in is accepted in

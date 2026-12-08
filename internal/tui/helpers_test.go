@@ -4,13 +4,15 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/CagoDev/cago/internal/l10n"
 )
 
-// newTestModel returns a model whose requests, instead of calling
-// app.Service, come back as messages: running a command it returns yields
-// the request itself, so that tests can see what Update asked for.
+// newTestModel returns a model in English whose requests, instead of
+// calling app.Service, come back as messages: running a command it returns
+// yields the request itself, so that tests can see what Update asked for.
 func newTestModel() model {
-	return newModel(func(r request) tea.Cmd {
+	return newModel(l10n.New(), func(r request) tea.Cmd {
 		return func() tea.Msg { return r }
 	})
 }

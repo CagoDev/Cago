@@ -300,7 +300,6 @@ func TestEnterShell(t *testing.T) {
 	}{
 		{sessionEndedMsg{name: dev, result: app.SessionResult{ExitCode: 0}}, "Left dev (exit code 0)", false},
 		{sessionEndedMsg{name: dev, result: app.SessionResult{ExitCode: 130}}, "Left dev (exit code 130)", false},
-		{sessionEndedMsg{name: dev, result: app.SessionResult{Notice: "not mounted"}}, "Left dev (exit code 0); not mounted", false},
 		{sessionEndedMsg{name: dev, err: errors.New("boot timed out")}, "Could not enter dev: boot timed out", true},
 	}
 	for _, tt := range tests {
@@ -364,7 +363,7 @@ func TestStartShowsStageAndCanBeCancelled(t *testing.T) {
 	if cmd == nil {
 		t.Error("boot progress does not wait for more")
 	}
-	if want := "| starting (waiting-for-ssh)"; !strings.Contains(screen(m), want) {
+	if want := "| starting (waiting for SSH)"; !strings.Contains(screen(m), want) {
 		t.Errorf("the row does not show %q:\n%s", want, screen(m))
 	}
 	m, _ = keys(t, m, "esc")
@@ -374,6 +373,30 @@ func TestStartShowsStageAndCanBeCancelled(t *testing.T) {
 	m, _ = next(t, m, j, opDoneMsg{name: work, op: opStart, err: fmt.Errorf("start work: %w", context.Canceled)})
 	if want := "Stopped waiting for work to start; it may still be starting"; m.status != want || m.statusErr || len(m.errors) != 0 {
 		t.Errorf("status = %q (error %v, dialog %q), want %q", m.status, m.statusErr, m.errors, want)
+	}
+}
+
+func TestStartShowsEveryStageInShortWords(t *testing.T) {
+	t.Parallel()
+	work := mustName(t, "work")
+	tests := []struct {
+		stage vm.Stage
+		want  string
+	}{
+		{vm.StageDownloadingImage, "| starting (downloading image)"},
+		{vm.StageCreatingDisk, "| starting (creating disk)"},
+		{vm.StageStartingVM, "| starting (starting VM)"},
+		{vm.StageWaitingForSSH, "| starting (waiting for SSH)"},
+		{vm.StageProvisioning, "| starting (first-boot setup)"},
+	}
+	for _, tt := range tests {
+		m := listed(t, sized(t, newTestModel()), twoVMs(t))
+		m, _ = keys(t, m, "j")
+		m, j, _ := starting(t, m, work, "s")
+		m, _ = next(t, m, j, startProgressMsg{name: work, stage: tt.stage})
+		if !strings.Contains(screen(m), tt.want) {
+			t.Errorf("stage %v: the row does not show %q:\n%s", tt.stage, tt.want, screen(m))
+		}
 	}
 }
 

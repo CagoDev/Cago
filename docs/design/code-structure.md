@@ -60,7 +60,8 @@ internal/
   netstack/            虚拟机网络：对 gvisor-tap-vsock 的封装
   guestssh/            SSH 客户端：交互式会话、命令执行、PTY、窗口大小同步、退出码
   mount/               目录挂载：SFTP 服务与 reverse-sshfs
-  platform/            平台相关实现：Job Object、命名管道、ACL、脱离终端的进程
+  platform/            平台相关实现：Job Object、命名管道、ACL、脱离终端的进程、显示语言
+  l10n/                界面文本的翻译：语言选择、消息渲染、可翻译的错误、翻译文件
   systemtest/          跨包的流程测试（只包含测试代码）
   archtest/            依赖规则与禁止调用的检查（只包含测试代码）
 e2e/                   端到端测试（构建标签 e2e）
@@ -83,7 +84,8 @@ e2e/                   端到端测试（构建标签 e2e）
 | `netstack` | 创建虚拟机网络，服务 QEMU 的连接，在进程内连接虚拟机端口，过滤转发的目标地址 | `Network`（`GuestMAC`、`ServeQEMU`、`DialGuest`、`Close`） |
 | `guestssh` | 建立 SSH 会话：交互式 Shell 与命令执行，终端 raw 模式、PTY、窗口大小同步、退出状态 | `Shell`、`Exec` |
 | `mount` | 带根目录限制的 SFTP 服务，以及通过 SSH 在虚拟机内启动 sshfs | `Ensure(ctx, conn, hostDir, guestDir)` |
-| `platform` | 封装 Windows 系统 API。只有这个包和 `qemu` 包使用构建标签 | `ListenPipe`、`DialPipe`、`SpawnDetached`、`JobObject` |
+| `platform` | 封装 Windows 系统 API。只有这个包和 `qemu` 包使用构建标签 | `ListenPipe`、`DialPipe`、`SpawnDetached`、`JobObject`、`UILanguages` |
+| `l10n` | 选择界面语言，按所选语言渲染消息，提供可翻译的错误；内嵌翻译文件。不进行 I/O，不读取环境变量，语言偏好由 `cmd/cago` 传入（见 §7） | `New`、`Localizer`（`Text`、`Plural`、`Error`）、`NewError`、`Wrap` |
 
 上表中的类型和函数名只是示意，实际名称在实现时根据测试确定。
 
@@ -129,7 +131,7 @@ e2e/                   端到端测试（构建标签 e2e）
                      │          │
 适配器     store  image  seed  api  qemu  netstack  guestssh  mount  platform
                      │
-领域                 vm                  只依赖标准库，所有包都可以依赖
+领域                 vm    l10n          所有包都可以依赖；vm 只依赖标准库和 l10n
 ```
 
 箭头表示"依赖"。`app` 与 `agent` 运行在不同的进程中，彼此不直接导入，只共同依赖 `api` 中的协议定义。
@@ -138,7 +140,8 @@ e2e/                   端到端测试（构建标签 e2e）
 
 | 包 | 可以依赖 | 不可以依赖 |
 |---|---|---|
-| `vm` | 标准库 | 项目内的其他所有包 |
+| `vm` | 标准库、`l10n`；生产代码还可以依赖 `github.com/nicksnyder/go-i18n/v2/i18n`，用于声明消息（见 §7.2） | 项目内的其他包、其他第三方库 |
+| `l10n` | 第三方库（`go-i18n`、`golang.org/x/text`、TOML 解析） | 项目内的所有包 |
 | `store`、`image`、`seed`、`netstack`、`guestssh`、`mount`、`platform` | `vm`、第三方库 | 除 `vm` 外的项目内包 |
 | `qemu` | `vm`、`netstack`、`platform` | 其他项目内包 |
 | `api` | `vm` | 除 `vm` 外的项目内包 |
@@ -149,6 +152,8 @@ e2e/                   端到端测试（构建标签 e2e）
 | `cli` | `vm`、`app`、`tui` | 其他项目内包 |
 | `cmd/cago`、`internal/systemtest`、`e2e`（含各自的子目录） | 全部 | — |
 | `internal/archtest` | 标准库 | 项目内的所有包 |
+
+除 `archtest` 外，所有包都可以依赖 `l10n`，以便在产生文本的位置声明消息；上表"不可以依赖"一栏不包括 `l10n`。
 
 适配器包之间原则上互不依赖，确有需要时在本表中显式列出。`vm` 不能使用 cgo（`import "C"`）。
 
@@ -165,6 +170,8 @@ e2e/                   端到端测试（构建标签 e2e）
 | 测试代码中禁止 `time.Sleep`，应使用 `synctest`（`synctest.Sleep`、`synctest.Wait`）或等待具体事件 | 依赖真实时间等待 |
 | 测试代码中禁止修改环境变量（`os.Setenv`、`os.Unsetenv`、`os.Clearenv`、`syscall.Setenv`、`syscall.Unsetenv`）和自行创建临时文件（`os.MkdirTemp`、`os.CreateTemp`、`ioutil.TempDir`、`ioutil.TempFile`），应使用 `t.TempDir()` 和参数传递。`e2e` 可以使用 `os.MkdirTemp`，因为它的数据目录需要在 `-e2e.keep` 时保留 | 测试之间互相影响，测试后留下文件 |
 | 禁止真实网络调用：`net` 包的 `Listen*`、`Dial*` 函数，`net.Dialer`、`net.ListenConfig` 类型，`net/http` 的 `ListenAndServe*`、`Get`、`Head`、`Post`、`PostForm`、`DefaultClient`，`httptest` 的 `NewServer`、`NewTLSServer`、`NewUnstartedServer`。例外：`e2e` 目录，以及其他目录中只在 `e2e` 构建标签下编译的测试文件（例如需要真实回环连接才能验证的平台函数）；`qemu` 的非测试代码（QEMU 的 `-netdev stream` 连接点，见 [architecture.md](architecture.md) §4.3） | 依赖网络；端口冲突；防火墙提示 |
+
+| go-i18n 中用于渲染消息的类型和函数（`NewBundle`、`Bundle`、`NewLocalizer`、`Localizer`、`LocalizeConfig`）只允许在 `l10n` 中使用；其他包只声明 `i18n.Message` | 语言选择、回退规则和错误渲染分散到各个包中，彼此不一致 |
 
 依赖规则的变更需要同时修改本文档和 `archtest`。
 
@@ -262,6 +269,7 @@ Bubble Tea 采用 Elm 架构：`Update(model, msg) → (model, cmd)` 根据消�
 | `agent` | 使用虚拟机替身 | 生命周期与事件顺序的错误 | 真实虚拟机的行为 |
 | `tui` | 直接调用 `Update`；`View` 使用 golden file | 界面状态与交互逻辑的错误 | 终端兼容性 |
 | `systemtest` | 真实的 `cli`、`app`、`api`、agent，加虚拟机替身 | 各部分组合后的流程错误，例如启动、执行命令、退出码 | 真实虚拟机的行为 |
+| `l10n` | 使用 `fstest.MapFS` 中的翻译文件；另以真实的源码和翻译文件检查一致性（§7.3） | 语言选择、回退、错误渲染的错误；遗漏的提取步骤；与原文不一致的译文模板 | 译文的质量 |
 | 依赖规则与禁止的调用 | `archtest`（§3.3） | 违反分层的导入、违反测试要求的调用 | — |
 
 ### 6.5 契约测试
@@ -332,6 +340,79 @@ Bubble Tea 采用 Elm 架构：`Update(model, msg) → (model, cmd)` 根据消�
 
 ---
 
+## 7. 界面文本与翻译
+
+界面语言的选择规则见 [architecture.md](architecture.md) §2.6。本节描述代码中文本的组织方式。翻译使用 go-i18n [7]。
+
+### 7.1 范围
+
+需要翻译的是用户在 CLI 和 TUI 中看到的文本：界面标签、提示、帮助信息、状态描述，以及显示给用户的错误信息。以下内容不翻译：
+
+- 日志（`log/slog` 的输出）；
+- agent 与 CLI 之间协议中的取值，例如状态名称 `running`、启动阶段名称 `waiting-for-ssh`、错误代码。`vm.State`、`vm.Stage` 等类型的 `String` 方法返回的是这些稳定的取值，界面层显示时另行映射为可翻译的文本；
+- 生成给虚拟机的内容（cloud-init 配置、命令行等）；
+- 程序装配错误（例如 `tui: no service`），这类错误只在开发中出现。
+
+### 7.2 声明消息
+
+每条文本声明为一个 go-i18n 的 `i18n.Message`，放在使用它的包中，英文原文写在 `Other` 字段（需要区分单复数时同时使用 `One` 等字段）：
+
+```go
+var msgCreated = &i18n.Message{ID: "tui.created", Other: "Created {{.Name}}"}
+```
+
+约定如下，由 `l10n` 的测试检查：
+
+- 消息 ID 以所在 Go 包的名称和 `.` 开头，例如 `tui.created`、`vm.nameEmpty`。ID 在整个仓库中唯一。
+- 所有字段都是字符串字面量，不使用常量或拼接。这保证提取工具与测试读到的文本一致。
+- 模板参数使用 `text/template` 语法（`{{.Name}}`）。句子作为整体声明，不把翻译后的片段拼接成句子，因为不同语言的语序不同。
+- 需要向译者说明上下文时，写在 `Description` 字段。
+
+使用方通过 `l10n.Localizer` 渲染消息：`Text(m, data)` 渲染普通消息，`Plural(m, n, data)` 按数量选择复数形式。
+
+### 7.3 翻译文件
+
+翻译文件位于 `internal/l10n/locales/`，编译时内嵌到程序中：
+
+| 文件 | 内容 | 来源 |
+|---|---|---|
+| `active.en.toml` | 英文原文 | 由代码生成，不手工编辑 |
+| `active.<语言>.toml` | 某种语言的译文，每条带有原文的哈希值 | 由译者提供，经 `goi18n merge` 合并 |
+| `translate.<语言>.toml` | 某种语言待翻译或原文已变化的消息 | `goi18n merge` 生成的中间文件，不内嵌到程序中 |
+
+工作流程：
+
+1. 新增或修改消息后，重新生成英文原文：`go tool goi18n extract -sourceLanguage en -outdir internal/l10n/locales -format toml .`
+2. 在 `internal/l10n/locales/` 下执行 `go tool goi18n merge -sourceLanguage en -outdir . active.*.toml`，为每种语言生成 `translate.<语言>.toml`。
+3. 译者翻译 `translate.<语言>.toml` 中的文本。
+4. 执行 `go tool goi18n merge -sourceLanguage en -outdir . active.*.toml translate.*.toml`，把译文合并到 `active.<语言>.toml`，然后删除 `translate.*.toml`。
+
+新增一种语言时，先创建空的 `active.<语言>.toml`，再从第 2 步开始。
+
+没有翻译的消息显示英文原文，因此译文可以晚于代码合入。`l10n` 的测试保证：
+
+- `active.en.toml` 与代码中声明的消息一致（遗漏第 1 步时测试失败）；
+- 各语言文件中的每条消息都在代码中声明；
+- 译文能够解析为模板，且只使用原文中出现的模板参数。
+
+### 7.4 错误信息
+
+显示给用户的错误，在产生错误的位置用 `l10n.NewError(m, data)` 或 `l10n.Wrap(err, m, data)` 创建。这类错误的 `Error` 方法返回英文，可以照常写入日志和用 `errors.Is` 判断；界面层通过 `Localizer.Error(err)` 按所选语言渲染整个错误链：
+
+- 由 `NewError`、`Wrap` 创建的错误使用译文，`Wrap` 的原因跟在后面，分隔符也随语言变化（中文为全角冒号）；
+- 只在被包装错误前面添加英文文本的错误（例如 `fmt.Errorf("start: %w", err)`）保留这段英文，被包装的部分仍然翻译；
+- `errors.Join` 合并的错误逐个渲染，每个一行；
+- 其他错误按其 `Error` 方法的返回值原样显示。
+
+因此，并非所有错误都需要翻译：面向用户、说明原因或解决方法的错误使用 `l10n` 创建；只用于诊断的底层错误（系统调用、协议细节）保持英文，显示在翻译后的上下文之后。
+
+跨越进程边界或写入文件的错误（agent 的事件流、状态查询和错误响应，以及 `state.json`）以 `l10n.Encode` 编码后传输，接收方用 `l10n.Restore` 还原，因此仍能按接收方所选的语言渲染整个错误链。同一位置还保留错误的英文文本，供阅读 JSON 的人和程序使用；只有英文文本（例如来自较早版本的 agent）时，`l10n.Restore` 按原文还原。编码只保留消息、模板参数、英文文本和错误链的结构，有以下限制：
+
+- 解码后的错误不再保留 `Mark` 指定的类别，`errors.Is` 不能跨进程匹配这些哨兵错误。客户端需要判断的条件由 API 的错误代码表示，`api` 包根据错误代码恢复对 `api.ErrNotRunning`、`vm.ErrUnsupportedPath` 的匹配；
+- 包含多个 `%w` 的错误（例如 `fmt.Errorf("%w: %w", a, b)`）和自定义类型的错误，只有在其文本恰好由被包装的错误按上述规则构成时（仅在前面添加英文，或由 `errors.Join` 逐行合并）才保留结构，否则按其 `Error` 方法返回的英文文本整体显示，其中被包装的错误也不再翻译。因此，需要翻译的原因应使用 `l10n.Wrap` 形成单一的错误链。
+
+---
+
 ## 参考资料
 
 1. Go Code Review Comments — Interfaces：https://go.dev/wiki/CodeReviewComments#interfaces
@@ -340,3 +421,4 @@ Bubble Tea 采用 Elm 架构：`Update(model, msg) → (model, cmd)` 根据消�
 4. testing/synctest：https://pkg.go.dev/testing/synctest
 5. testing/fstest：https://pkg.go.dev/testing/fstest
 6. Organizing a Go module：https://go.dev/doc/modules/layout
+7. go-i18n：https://github.com/nicksnyder/go-i18n

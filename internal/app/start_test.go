@@ -13,6 +13,7 @@ import (
 
 	"github.com/CagoDev/cago/internal/agent/agenttest"
 	"github.com/CagoDev/cago/internal/app"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
@@ -106,7 +107,7 @@ func TestStartReturnsWhyTheBootFailed(t *testing.T) {
 					t.Fatalf("Start = %v, want an error containing %q", err, tc.want)
 				}
 				got := e.info(n)
-				if got.State != vm.Stopped || !strings.Contains(got.Error, tc.want) {
+				if got.State != vm.Stopped || got.Err == nil || !strings.Contains(got.Err.Error(), tc.want) {
 					t.Errorf("List entry = %+v, want stopped with an error containing %q", got, tc.want)
 				}
 				if got := e.agents.launches.Load(); got != 1 {
@@ -115,6 +116,44 @@ func TestStartReturnsWhyTheBootFailed(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestStartFailureIsTranslatable(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		e.agents.machine = func(c *agenttest.Config) { c.CloudInitResult = agenttest.CloudInitError }
+		n := e.create("work")
+		err := e.svc.Start(context.Background(), n, nil)
+		// The agent's failure, recorded in state.json and sent to the
+		// client, keeps its message after the start's own.
+		want := "start work: cloud-init failed with exit status 1: "
+		if got := l10n.New().Error(err); !strings.HasPrefix(got, want) || got != err.Error() {
+			t.Errorf("Localizer.Error(Start) = %q, want %q followed by the output", got, want)
+		}
+		if ids := messageIDs(err); !slices.Contains(ids, "agent.cloudInitFailed") {
+			t.Errorf("Start error has the messages %q, want agent.cloudInitFailed among them", ids)
+		}
+		if ids := messageIDs(e.info(n).Err); !slices.Equal(ids, []string{"agent.cloudInitFailed"}) {
+			t.Errorf("List entry error has the messages %q, want [agent.cloudInitFailed]", ids)
+		}
+	})
+}
+
+func TestStartAfterAnEarlierFailureWaitsForTheNewAgent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		n := e.create("work")
+		// An earlier start failed; the new agent takes a while to serve.
+		if err := e.store.SaveState(n, store.State{State: vm.Stopped, Err: errors.New("an earlier failure")}); err != nil {
+			t.Fatal(err)
+		}
+		e.agents.serveDelay = 3 * time.Second
+		if err := e.svc.Start(context.Background(), n, nil); err != nil {
+			t.Errorf("Start = %v, want it to wait for the new agent", err)
+		}
+	})
 }
 
 func TestStartWaitsUntilThePreviousAgentHasExited(t *testing.T) {

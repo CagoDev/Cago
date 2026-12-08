@@ -2,8 +2,11 @@ package vm_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"testing"
 
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -15,7 +18,8 @@ func TestStateChangedJSON(t *testing.T) {
 		want string
 	}{
 		{"without error", vm.StateChanged{From: vm.Stopped, To: vm.Starting}, `{"from":"stopped","to":"starting"}`},
-		{"with error", vm.StateChanged{From: vm.Running, To: vm.Stopped, Error: "boom"}, `{"from":"running","to":"stopped","error":"boom"}`},
+		{"with error", vm.StateChanged{From: vm.Running, To: vm.Stopped, Err: errors.New("boom")},
+			`{"from":"running","to":"stopped","error":"boom","failure":{"text":"boom"}}`},
 		{"stopping", vm.StateChanged{From: vm.Running, To: vm.Stopping}, `{"from":"running","to":"stopping"}`},
 	}
 	for _, tt := range tests {
@@ -32,10 +36,83 @@ func TestStateChangedJSON(t *testing.T) {
 			if err := json.Unmarshal(b, &got); err != nil {
 				t.Fatalf("Unmarshal error = %v", err)
 			}
-			if got != tt.ev {
+			if got.From != tt.ev.From || got.To != tt.ev.To || errText(got.Err) != errText(tt.ev.Err) {
 				t.Errorf("Unmarshal = %+v, want %+v", got, tt.ev)
 			}
 		})
+	}
+}
+
+// errText returns the message of err, or "" for nil.
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
+
+func TestStateChangedJSONKeepsATranslatableError(t *testing.T) {
+	t.Parallel()
+	_, cause := vm.ParseName("")
+	if cause == nil {
+		t.Fatal("ParseName(\"\") succeeded")
+	}
+	ev := vm.StateChanged{From: vm.Starting, To: vm.Stopping, Err: fmt.Errorf("boot: %w", cause)}
+	b, err := json.Marshal(ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got vm.StateChanged
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Err == nil {
+		t.Fatalf("Unmarshal(%s).Err = nil", b)
+	}
+	if s, want := l10n.New().Error(got.Err), "boot: invalid virtual machine name: name is empty"; s != want {
+		t.Errorf("Localizer.Error(decoded) = %q, want %q", s, want)
+	}
+	// The message survives: the decoded error encodes like the original.
+	enc, want := l10n.Encode(got.Err), l10n.Encode(ev.Err)
+	if enc.Cause == nil || want.Cause == nil || enc.Cause.ID == "" || enc.Cause.ID != want.Cause.ID {
+		t.Errorf("decoded error encodes as %+v, want %+v", enc, want)
+	}
+}
+
+func TestStateChangedJSONWithAnEmptyError(t *testing.T) {
+	t.Parallel()
+	// An error without text describes no failure: it is not written, and
+	// an empty encoded form is read as no failure.
+	b, err := json.Marshal(vm.StateChanged{From: vm.Starting, To: vm.Stopping, Err: errors.New("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"from":"starting","to":"stopping"}`; string(b) != want {
+		t.Errorf("Marshal = %s, want %s", b, want)
+	}
+	for _, in := range []string{
+		`{"from":"starting","to":"stopping","failure":{}}`,
+		`{"from":"starting","to":"stopping","error":"","failure":{"text":""}}`,
+	} {
+		var got vm.StateChanged
+		if err := json.Unmarshal([]byte(in), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.Err != nil {
+			t.Errorf("Unmarshal(%s).Err = %#v, want nil", in, got.Err)
+		}
+	}
+}
+
+func TestStateChangedJSONWithoutFailureField(t *testing.T) {
+	t.Parallel()
+	// An agent of an older version sends only the text.
+	var got vm.StateChanged
+	if err := json.Unmarshal([]byte(`{"from":"starting","to":"stopping","error":"boot timed out"}`), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Err == nil || got.Err.Error() != "boot timed out" || l10n.New().Error(got.Err) != "boot timed out" {
+		t.Errorf("Err = %v, want boot timed out", got.Err)
 	}
 }
 

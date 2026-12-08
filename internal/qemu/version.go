@@ -3,8 +3,10 @@ package qemu
 import (
 	"bytes"
 	"context"
-	"fmt"
+	"strconv"
 	"strings"
+
+	"github.com/CagoDev/cago/internal/l10n"
 )
 
 // buildID identifies the QEMU build bundled with Cago. The bundled build
@@ -29,7 +31,7 @@ func checkVersion(out []byte) error {
 	line := strings.TrimSpace(string(first))
 	rest, ok := strings.CutPrefix(line, "QEMU emulator version ")
 	if !ok || !strings.HasSuffix(rest, " ("+buildID+")") {
-		return fmt.Errorf("qemu: %q is not the QEMU build bundled with Cago (%s)", line, buildID)
+		return l10n.NewError(msgNotBundledBuild, l10n.Data{"Line": strconv.Quote(line), "BuildID": buildID})
 	}
 	return nil
 }

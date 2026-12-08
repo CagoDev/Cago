@@ -1,6 +1,11 @@
 package vm
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+
+	"github.com/CagoDev/cago/internal/l10n"
+)
 
 // Event is a notification about a virtual machine, sent from the agent to
 // subscribed clients.
@@ -10,11 +15,45 @@ type Event interface {
 }
 
 // StateChanged is emitted whenever a virtual machine changes state.
+//
+// Its JSON form is {"from":F,"to":T,"error":E,"failure":X}: E is the English
+// text of Err, for programs and people that read the JSON, and X its
+// l10n.Encode form, from which the error is restored so that it can be
+// translated. Both are left out if Err is nil or has no text. A form without
+// X, as an agent of an earlier version sends it, restores Err from E as plain
+// text (see l10n.Restore).
 type StateChanged struct {
-	From State `json:"from"`
-	To   State `json:"to"`
-	// Error describes the failure that caused the change, if any.
-	Error string `json:"error,omitempty"`
+	From State
+	To   State
+	// Err is the failure that caused the change, or nil if there is none.
+	Err error
+}
+
+// stateChangedJSON is the JSON form of StateChanged.
+type stateChangedJSON struct {
+	From    State         `json:"from"`
+	To      State         `json:"to"`
+	Error   string        `json:"error,omitempty"`
+	Failure *l10n.Encoded `json:"failure,omitempty"`
+}
+
+// MarshalJSON implements json.Marshaler.
+func (e StateChanged) MarshalJSON() ([]byte, error) {
+	j := stateChangedJSON{From: e.From, To: e.To}
+	if e.Err != nil && e.Err.Error() != "" {
+		j.Error, j.Failure = e.Err.Error(), l10n.Encode(e.Err)
+	}
+	return json.Marshal(j)
+}
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (e *StateChanged) UnmarshalJSON(data []byte) error {
+	var j stateChangedJSON
+	if err := json.Unmarshal(data, &j); err != nil {
+		return err
+	}
+	*e = StateChanged{From: j.From, To: j.To, Err: l10n.Restore(j.Failure, j.Error)}
+	return nil
 }
 
 // EventType returns "state-changed".

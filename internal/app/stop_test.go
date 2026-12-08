@@ -17,7 +17,7 @@ func TestStopStopsARunningVM(t *testing.T) {
 		if err := e.svc.Stop(context.Background(), n); err != nil {
 			t.Fatalf("Stop: %v", err)
 		}
-		if got := e.info(n); got.State != vm.Stopped || got.Error != "" {
+		if got := e.info(n); got.State != vm.Stopped || got.Err != nil {
 			t.Errorf("List entry after Stop = %+v, want stopped without error", got)
 		}
 		if err := <-e.agents.last(n).result; err != nil {

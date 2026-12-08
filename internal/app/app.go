@@ -21,6 +21,7 @@ import (
 	"strings"
 
 	"github.com/CagoDev/cago/internal/image"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/seed"
 	"github.com/CagoDev/cago/internal/store"
@@ -85,9 +86,11 @@ type Info struct {
 	Spec vm.Spec
 	// State is the lifecycle state.
 	State vm.State
-	// Error describes why the virtual machine last failed, if it did. It is
-	// kept until the next start.
-	Error string
+	// Err is why the virtual machine last failed, or nil if it did not. It
+	// is kept until the next start. It comes from the agent or the runtime
+	// state, restored so that Localizer.Error translates it; several
+	// failures are combined with errors.Join.
+	Err error
 }
 
 // List returns every virtual machine, sorted by name. Entries of the data
@@ -110,13 +113,13 @@ func (s *Service) List(ctx context.Context) (infos []Info, problems []error, err
 		if err != nil {
 			problems = append(problems, err)
 		}
-		info.State, info.Error = st.State, st.Error
+		info.State, info.Err = st.State, st.Err
 		// A recorded state other than Stopped is stale if the agent that
 		// recorded it no longer answers: it has died.
 		if st.State != vm.Stopped {
 			info.State = vm.Stopped
 			if status, ok := s.status(ctx, n); ok {
-				info.State, info.Error = status.State, status.Error
+				info.State, info.Err = status.State, status.Err
 			}
 		}
 		infos = append(infos, info)
@@ -154,7 +157,7 @@ func (s *Service) Create(ctx context.Context, name vm.Name, spec vm.Spec, progre
 		return fmt.Errorf("create: %w: name is empty", vm.ErrInvalidName)
 	}
 	if err := spec.Validate(); err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	// Checked before the download; store.Create checks again.
 	// Holding the agent's lock keeps the virtual machine from being started
@@ -162,37 +165,37 @@ func (s *Service) Create(ctx context.Context, name vm.Name, spec vm.Spec, progre
 	// removed again after a failure.
 	lock, err := s.lockPath(name)
 	if err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	unlock, err := platform.TryLock(lock)
 	if errors.Is(err, platform.ErrLocked) {
 		if _, loadErr := s.cfg.Store.Load(name); loadErr == nil {
-			return fmt.Errorf("create %s: %w", name, ErrExists)
+			return failed(msgCreateFailed, name, ErrExists)
 		}
-		return fmt.Errorf("create %s: %w", name, ErrBusy)
+		return failed(msgCreateFailed, name, ErrBusy)
 	}
 	if err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
 	switch _, err := s.cfg.Store.Load(name); {
 	case err == nil:
-		return fmt.Errorf("create %s: %w", name, ErrExists)
+		return failed(msgCreateFailed, name, ErrExists)
 	case !errors.Is(err, ErrNotFound):
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	if progress == nil {
 		progress = func(CreateProgress) {}
 	}
 	_, userPub, err := s.userKey()
 	if err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	base, err := s.cache.Ensure(ctx, s.cfg.Image, func(done, total int64) {
 		progress(CreateProgress{Stage: vm.StageDownloadingImage, Done: done, Total: total})
 	})
 	if err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	if err := s.cfg.Store.Create(name, spec); err != nil {
 		return err
@@ -206,14 +209,14 @@ func (s *Service) Create(ctx context.Context, name vm.Name, spec vm.Spec, progre
 	// Everything written below, the seed with the private host key in
 	// particular, is created inside the restricted directory.
 	if err := restrictToCurrentUser(p.DataDir); err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	if err := writeSeed(name, p, userPub); err != nil {
-		return fmt.Errorf("create %s: %w", name, err)
+		return failed(msgCreateFailed, name, err)
 	}
 	progress(CreateProgress{Stage: vm.StageCreatingDisk})
 	if err := s.cfg.CreateDisk(ctx, base, p.Disk, spec.Disk); err != nil {
-		return fmt.Errorf("create %s: create disk: %w", name, err)
+		return failed(msgCreateFailed, name, l10n.Wrap(err, msgCreateDiskFailed, nil))
 	}
 	return nil
 }
@@ -226,14 +229,14 @@ func (s *Service) Create(ctx context.Context, name vm.Name, spec vm.Spec, progre
 func writeSeed(name vm.Name, p store.VMPaths, userPub ssh.PublicKey) error {
 	_, hostKey, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
-		return fmt.Errorf("generate host key: %w", err)
+		return l10n.Wrap(err, msgGenerateHostKey, nil)
 	}
 	hostPub, err := ssh.NewPublicKey(hostKey.Public())
 	if err != nil {
-		return fmt.Errorf("generate host key: %w", err)
+		return l10n.Wrap(err, msgGenerateHostKey, nil)
 	}
 	if err := os.WriteFile(p.KnownHosts, ssh.MarshalAuthorizedKey(hostPub), 0o644); err != nil {
-		return fmt.Errorf("record host key: %w", err)
+		return l10n.Wrap(err, msgRecordHostKey, nil)
 	}
 	image, err := seed.Build(seed.Config{
 		InstanceID:    name.String() + "-" + rand.Text(),
@@ -246,7 +249,7 @@ func writeSeed(name vm.Name, p store.VMPaths, userPub ssh.PublicKey) error {
 		return err
 	}
 	if err := os.WriteFile(p.CIData, image, 0o600); err != nil {
-		return fmt.Errorf("write seed: %w", err)
+		return l10n.Wrap(err, msgWriteSeed, nil)
 	}
 	return nil
 }
@@ -270,7 +273,7 @@ func (s *Service) Update(ctx context.Context, name vm.Name, spec vm.Spec) (runni
 		return false, err
 	}
 	if err := current.ValidateUpdate(spec); err != nil {
-		return false, fmt.Errorf("update %s: %w", name, err)
+		return false, failed(msgUpdateFailed, name, err)
 	}
 	if err := s.cfg.Store.Save(name, spec); err != nil {
 		return false, err

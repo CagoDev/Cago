@@ -252,11 +252,11 @@ func TestExecReportsWhyTheBootFailed(t *testing.T) {
 		if err != nil {
 			t.Fatalf("LoadState: %v", err)
 		}
-		if st.Error == "" {
+		if st.Err == nil {
 			t.Fatal("no failure recorded in the state of the VM")
 		}
-		if !strings.Contains(r.stderr, st.Error) || !strings.Contains(r.stderr, "cloud-init") {
-			t.Errorf("stderr = %q, want the recorded reason %q", r.stderr, st.Error)
+		if !strings.Contains(r.stderr, st.Err.Error()) || !strings.Contains(r.stderr, "cloud-init") {
+			t.Errorf("stderr = %q, want the recorded reason %q", r.stderr, st.Err)
 		}
 	})
 }

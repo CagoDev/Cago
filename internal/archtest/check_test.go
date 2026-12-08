@@ -229,7 +229,7 @@ func checkImports(module string, f sourceFile) []violation {
 			continue
 		}
 		target, internal := projectPackage(module, path)
-		if !internal && r.stdlibOnly && !isStdlib(path) {
+		if !internal && r.stdlibOnly && !isStdlib(path) && !(slices.Contains(r.thirdParty, path) && !f.isTest()) {
 			vs = append(vs, violation{f.rel, f.line(imp.Pos()),
 				fmt.Sprintf("package %s must only import the standard library, not %s (code-structure.md §3.2)", f.pkg, path)})
 			continue

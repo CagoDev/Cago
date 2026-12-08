@@ -13,19 +13,32 @@ type rule struct {
 	testDeps []string
 	// any allows importing every project package.
 	any bool
-	// stdlibOnly forbids third-party imports.
+	// stdlibOnly forbids third-party imports other than those in
+	// thirdParty.
 	stdlibOnly bool
+	// thirdParty lists the third-party import paths a stdlibOnly package
+	// may import nonetheless.
+	thirdParty []string
 	// only restricts, per imported project package, which exported
 	// identifiers may be used.
 	only map[string][]string
 }
 
-var adapterDeps = []string{"internal/vm"}
+// l10n is the localization package. Every package except archtest may
+// import it, so that messages are declared where they arise (§3.2).
+const l10n = "internal/l10n"
+
+// goI18n is the go-i18n package in which messages are declared. The message
+// extractor (goi18n extract) only finds messages declared with it directly.
+const goI18n = "github.com/nicksnyder/go-i18n/v2/i18n"
+
+var adapterDeps = []string{"internal/vm", l10n}
 
 // depRules is the dependency table of §3.2. A package (directory) in the
 // repository that has no row here is a violation.
 var depRules = map[string]rule{
-	"internal/vm": {stdlibOnly: true},
+	"internal/vm":   {deps: []string{l10n}, stdlibOnly: true, thirdParty: []string{goI18n}},
+	"internal/l10n": {},
 
 	"internal/store":    {deps: adapterDeps},
 	"internal/image":    {deps: adapterDeps},
@@ -35,23 +48,23 @@ var depRules = map[string]rule{
 	"internal/mount":    {deps: adapterDeps},
 	"internal/platform": {deps: adapterDeps},
 
-	"internal/qemu": {deps: []string{"internal/vm", "internal/netstack", "internal/platform"}},
-	"internal/api":  {deps: []string{"internal/vm"}},
+	"internal/qemu": {deps: []string{"internal/vm", l10n, "internal/netstack", "internal/platform"}},
+	"internal/api":  {deps: []string{"internal/vm", l10n}},
 	"internal/agent": {deps: []string{
-		"internal/vm", "internal/api", "internal/qemu", "internal/mount", "internal/guestssh",
+		"internal/vm", l10n, "internal/api", "internal/qemu", "internal/mount", "internal/guestssh",
 		"internal/store", "internal/platform",
 	}, testDeps: []string{"internal/agent/agenttest"}}, // tests use the VM stand-in
-	"internal/agent/agenttest": {deps: []string{"internal/vm", "internal/agent"},
+	"internal/agent/agenttest": {deps: []string{"internal/vm", l10n, "internal/agent"},
 		// Tests drive the real mount and SSH client code against the stand-in.
 		testDeps: []string{"internal/mount", "internal/guestssh"}},
 	"internal/app": {deps: []string{
-		"internal/vm", "internal/api", "internal/store", "internal/image", "internal/seed",
+		"internal/vm", l10n, "internal/api", "internal/store", "internal/image", "internal/seed",
 		"internal/qemu", "internal/guestssh", "internal/platform",
 	}, only: map[string][]string{"internal/qemu": {"CreateDisk"}},
 		// Use-case tests run the real agent in-process against the VM stand-in.
 		testDeps: []string{"internal/agent", "internal/agent/agenttest"}},
-	"internal/tui": {deps: []string{"internal/vm", "internal/app"}},
-	"internal/cli": {deps: []string{"internal/vm", "internal/app", "internal/tui"}},
+	"internal/tui": {deps: []string{"internal/vm", l10n, "internal/app"}},
+	"internal/cli": {deps: []string{"internal/vm", l10n, "internal/app", "internal/tui"}},
 
 	"cmd/cago":            {any: true},
 	"internal/systemtest": {any: true},
@@ -81,6 +94,14 @@ type callRule struct {
 }
 
 var callRules = []callRule{
+	{
+		names: []string{
+			goI18n + ".NewBundle", goI18n + ".Bundle", goI18n + ".NewLocalizer", goI18n + ".Localizer",
+			goI18n + ".LocalizeConfig",
+		},
+		allowedIn: []string{l10n},
+		reason:    "is only allowed in internal/l10n; declare an i18n.Message and translate it with l10n",
+	},
 	{
 		names: []string{
 			"os.Getenv", "os.LookupEnv", "os.Environ", "os.ExpandEnv", "syscall.Getenv", "syscall.Environ",

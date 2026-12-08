@@ -11,6 +11,7 @@ import (
 
 	"github.com/CagoDev/cago/internal/app"
 	"github.com/CagoDev/cago/internal/cli"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -53,6 +54,10 @@ func TestDataDirReportsAMissingHomeDirectory(t *testing.T) {
 	_, err := dataDir(env(nil), func() (string, error) { return "", noHome })
 	if !errors.Is(err, noHome) {
 		t.Errorf("dataDir error = %v, want it to wrap %v", err, noHome)
+	}
+	// The way out is part of the message; the reason follows it.
+	if want := "the data directory cannot be determined (set CAGO_HOME to choose one): no home"; err == nil || err.Error() != want {
+		t.Errorf("dataDir error = %v, want %q", err, want)
 	}
 }
 
@@ -182,8 +187,12 @@ func TestDiskGrowth(t *testing.T) {
 		}
 	}
 	_, err := diskGrowth(30*vm.GiB, 20*vm.GiB)
-	if err == nil || !strings.Contains(err.Error(), "the disk cannot shrink") {
-		t.Errorf(`diskGrowth of a smaller size = %v, want a "cannot shrink" error`, err)
+	want := "the disk cannot shrink: it has 30GiB, the configuration asks for 20GiB"
+	if err == nil || err.Error() != want || l10n.New().Error(err) != want {
+		t.Errorf("diskGrowth of a smaller size = %v, want %q", err, want)
+	}
+	if enc := l10n.Encode(err); enc == nil || enc.ID != "main.diskShrink" {
+		t.Errorf("diskGrowth error encodes as %+v, want the message main.diskShrink", enc)
 	}
 }
 

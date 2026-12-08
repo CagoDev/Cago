@@ -26,6 +26,7 @@ import (
 	"github.com/CagoDev/cago/internal/app"
 	"github.com/CagoDev/cago/internal/cli"
 	"github.com/CagoDev/cago/internal/image"
+	"github.com/CagoDev/cago/internal/l10n"
 	"github.com/CagoDev/cago/internal/store"
 	"github.com/CagoDev/cago/internal/vm"
 	"github.com/goccy/go-yaml"
@@ -203,6 +204,7 @@ func (w *world) cagoWithInput(input string, args ...string) result {
 			w.tuiRuns.Add(1)
 			return nil
 		},
+		Localizer: l10n.New(),
 	})
 	return result{code: code, stdout: w.read(prefix + ".stdout"), stderr: w.read(prefix + ".stderr")}
 }
