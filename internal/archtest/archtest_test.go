@@ -547,3 +547,33 @@ func TestCgoIsNotStandardLibrary(t *testing.T) {
 	})
 	assertExactly(t, runCheck(t, root), `internal/vm/cgo.go:3: package internal/vm must only import the standard library, not C`)
 }
+
+func TestE2ETaggedFilesOutsideE2E(t *testing.T) {
+	const body = `package platform
+
+import (
+	"net"
+	"os"
+)
+
+func f() {
+	_, _ = net.Listen("tcp", "127.0.0.1:0")
+	_, _ = os.MkdirTemp("", "x")
+	_ = os.Getenv("X")
+}
+`
+	root := writeTree(t, map[string]string{
+		"internal/platform/loopback_e2e_windows_test.go": "//go:build e2e && windows\n\n" + body,
+		"internal/platform/not_e2e_test.go":              "//go:build !e2e\n\n" + body,
+		"internal/platform/plain_test.go":                body,
+	})
+	assertExactly(t, runCheck(t, root),
+		`internal/platform/loopback_e2e_windows_test.go:13: os.Getenv is only allowed in cmd/cago`,
+		`internal/platform/not_e2e_test.go:11: net.Listen is forbidden outside e2e tests`,
+		`internal/platform/not_e2e_test.go:12: os.MkdirTemp is forbidden in tests`,
+		`internal/platform/not_e2e_test.go:13: os.Getenv is only allowed in cmd/cago`,
+		`internal/platform/plain_test.go:9: net.Listen is forbidden outside e2e tests`,
+		`internal/platform/plain_test.go:10: os.MkdirTemp is forbidden in tests`,
+		`internal/platform/plain_test.go:11: os.Getenv is only allowed in cmd/cago`,
+	)
+}

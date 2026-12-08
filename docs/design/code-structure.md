@@ -164,7 +164,7 @@ e2e/                   端到端测试（构建标签 e2e）
 | 读取环境变量和用户目录的函数（`os.Getenv`、`os.LookupEnv`、`os.Environ`、`os.ExpandEnv`、`syscall.Getenv`、`syscall.Environ`、`os.UserHomeDir`、`os.UserCacheDir`、`os.UserConfigDir`）只允许在 `cmd/cago` 和 `e2e` 中调用 | 测试意外读写真实的 `~/.cago`；包依赖隐藏的全局状态 |
 | 测试代码中禁止 `time.Sleep`，应使用 `synctest`（`synctest.Sleep`、`synctest.Wait`）或等待具体事件 | 依赖真实时间等待 |
 | 测试代码中禁止修改环境变量（`os.Setenv`、`os.Unsetenv`、`os.Clearenv`、`syscall.Setenv`、`syscall.Unsetenv`）和自行创建临时文件（`os.MkdirTemp`、`os.CreateTemp`、`ioutil.TempDir`、`ioutil.TempFile`），应使用 `t.TempDir()` 和参数传递。`e2e` 可以使用 `os.MkdirTemp`，因为它的数据目录需要在 `-e2e.keep` 时保留 | 测试之间互相影响，测试后留下文件 |
-| 禁止真实网络调用：`net` 包的 `Listen*`、`Dial*` 函数，`net.Dialer`、`net.ListenConfig` 类型，`net/http` 的 `ListenAndServe*`、`Get`、`Head`、`Post`、`PostForm`、`DefaultClient`，`httptest` 的 `NewServer`、`NewTLSServer`、`NewUnstartedServer`。例外：`e2e`；`qemu` 的非测试代码（QEMU 的 `-netdev stream` 连接点，见 [architecture.md](architecture.md) §4.3） | 依赖网络；端口冲突；防火墙提示 |
+| 禁止真实网络调用：`net` 包的 `Listen*`、`Dial*` 函数，`net.Dialer`、`net.ListenConfig` 类型，`net/http` 的 `ListenAndServe*`、`Get`、`Head`、`Post`、`PostForm`、`DefaultClient`，`httptest` 的 `NewServer`、`NewTLSServer`、`NewUnstartedServer`。例外：`e2e` 目录，以及其他目录中只在 `e2e` 构建标签下编译的测试文件（例如需要真实回环连接才能验证的平台函数）；`qemu` 的非测试代码（QEMU 的 `-netdev stream` 连接点，见 [architecture.md](architecture.md) §4.3） | 依赖网络；端口冲突；防火墙提示 |
 
 依赖规则的变更需要同时修改本文档和 `archtest`。
 

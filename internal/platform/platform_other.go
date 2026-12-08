@@ -76,6 +76,11 @@ func MonotonicNanos() int64 {
 	return int64(time.Since(processStart()))
 }
 
+// LoopbackPeerPID is not supported on this system.
+func LoopbackPeerPID(conn net.Conn) (int, error) {
+	return 0, fmt.Errorf("peer of %s: %w", conn.LocalAddr(), errors.ErrUnsupported)
+}
+
 // CanonicalPath returns the absolute path of the existing file or directory
 // at path with symbolic links resolved.
 func CanonicalPath(path string) (string, error) {

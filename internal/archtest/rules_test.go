@@ -65,6 +65,9 @@ type callRule struct {
 	testsOnly bool
 	// allowedIn lists package subtrees where the functions may be used.
 	allowedIn []string
+	// allowedInE2EFiles allows the names in end-to-end test files outside
+	// e2e/, i.e. files whose build constraint requires the e2e tag.
+	allowedInE2EFiles bool
 	// allowedInProductionOf lists package subtrees whose non-test files may
 	// use the functions.
 	allowedInProductionOf []string
@@ -99,8 +102,9 @@ var callRules = []callRule{
 		testsOnly: true,
 		// The e2e per-run data directory lives outside t.TempDir() so that
 		// -e2e.keep can preserve it (code-structure.md §6.6.4).
-		allowedIn: []string{"e2e"},
-		reason:    "is forbidden in tests; use t.TempDir()",
+		allowedIn:         []string{"e2e"},
+		allowedInE2EFiles: true,
+		reason:            "is forbidden in tests; use t.TempDir()",
 	},
 	{
 		names: []string{
@@ -112,7 +116,8 @@ var callRules = []callRule{
 			"net/http.Get", "net/http.Head", "net/http.Post", "net/http.PostForm", "net/http.DefaultClient",
 			"net/http/httptest.NewServer", "net/http/httptest.NewTLSServer", "net/http/httptest.NewUnstartedServer",
 		},
-		allowedIn: []string{"e2e"},
+		allowedIn:         []string{"e2e"},
+		allowedInE2EFiles: true,
 		// QEMU's -netdev stream listener on 127.0.0.1 (architecture.md §4.3).
 		allowedInProductionOf: []string{"internal/qemu"},
 		reason:                "is forbidden outside e2e tests; use net.Pipe or in-memory connections",

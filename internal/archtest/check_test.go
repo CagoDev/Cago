@@ -36,6 +36,9 @@ type sourceFile struct {
 	pkg  string // slash-separated directory relative to the module root
 	fset *token.FileSet
 	ast  *ast.File
+	// e2e marks an end-to-end test file outside e2e/: its build constraint
+	// can only be satisfied with the e2e tag.
+	e2e bool
 }
 
 // check walks the module rooted at root and returns every violation of the
@@ -131,7 +134,7 @@ func parseTree(root string) ([]sourceFile, error) {
 			return nil
 		}
 		rel = filepath.ToSlash(rel)
-		files = append(files, sourceFile{rel: rel, pkg: pathDir(rel), fset: fset, ast: f})
+		files = append(files, sourceFile{rel: rel, pkg: pathDir(rel), fset: fset, ast: f, e2e: requiresTag(f, e2eTag)})
 		return nil
 	})
 	return files, err
@@ -140,6 +143,9 @@ func parseTree(root string) ([]sourceFile, error) {
 // ignoredTag marks files that are not part of the program, such as the
 // temporary dependency pin internal/deps/deps.go.
 const ignoredTag = "deps"
+
+// e2eTag marks end-to-end test files (code-structure.md §6.2).
+const e2eTag = "e2e"
 
 // skipDir reports whether the directory is outside the module's packages, as
 // the go tool sees them: testdata, vendor, hidden and nested modules.
@@ -316,7 +322,7 @@ func forbiddenCalls(f sourceFile) map[string]callRule {
 	isTest := f.isTest()
 	m := map[string]callRule{}
 	for _, r := range callRules {
-		if r.testsOnly && !isTest || inTree(f.pkg, r.allowedIn) ||
+		if r.testsOnly && !isTest || inTree(f.pkg, r.allowedIn) || f.e2e && r.allowedInE2EFiles ||
 			!isTest && inTree(f.pkg, r.allowedInProductionOf) {
 			continue
 		}
