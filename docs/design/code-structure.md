@@ -80,7 +80,7 @@ e2e/                   端到端测试（构建标签 e2e）
 | `image` | 下载基础镜像，支持断点续传，校验 sha512，管理缓存 | `Cache.Ensure(ctx) (path, error)` |
 | `seed` | 根据输入生成 cloud-init 的各个文件和 ISO 镜像 | `Build(Config) ([]byte, error)` |
 | `qemu` | 组装 QEMU 命令行，启动和停止进程，QMP 通信，调用 `qemu-img` 创建磁盘，把 QEMU 连接到网络栈 | `Machine`（`Start`、`Stop`、`Wait`、`DialGuest`）、`CreateDisk` |
-| `netstack` | 创建虚拟机网络，提供 QEMU 的连接点，在进程内连接虚拟机端口 | `Network`（`Endpoint`、`DialGuest`、`Close`） |
+| `netstack` | 创建虚拟机网络，服务 QEMU 的连接，在进程内连接虚拟机端口，过滤转发的目标地址 | `Network`（`GuestMAC`、`ServeQEMU`、`DialGuest`、`Close`） |
 | `guestssh` | 建立 SSH 会话：交互式 Shell 与命令执行，终端 raw 模式、PTY、窗口大小同步、退出状态 | `Shell`、`Exec` |
 | `mount` | 带根目录限制的 SFTP 服务，以及通过 SSH 在虚拟机内启动 sshfs | `Ensure(ctx, conn, hostDir, guestDir)` |
 | `platform` | 封装 Windows 系统 API。只有这个包和 `qemu` 包使用构建标签 | `ListenPipe`、`DialPipe`、`SpawnDetached`、`JobObject` |
@@ -89,13 +89,16 @@ e2e/                   端到端测试（构建标签 e2e）
 
 ### 2.2 接口与替身
 
-按照 §1.1 和 §1.4 的原则，当前只在一处定义接口：
+按照 §1.1 和 §1.4 的原则，当前只在两处定义接口：
 
 | 接口 | 定义在 | 实现 1（生产） | 实现 2（测试） |
 |---|---|---|---|
 | `Machine`：启动、停止、等待退出、连接虚拟机端口 | `agent` | `qemu.Machine` | `agenttest` 中的虚拟机替身 |
+| 协议的服务端后端：查询状态、确保挂载、连接 SSH、停止、订阅事件 | `api` | `agent` | `api` 测试中的后端替身 |
 
 虚拟机替身不返回预设值，而是在进程内运行一个真实的 SSH 服务器（`golang.org/x/crypto/ssh`），通过内存连接与 agent 通信。agent 对替身的操作（建立连接、打开会话、执行命令、读取退出状态）与对真实虚拟机完全相同。
+
+`api` 的后端替身只用于测试协议本身（编码、错误映射、连接升级、事件流）。agent 是否正确实现这些操作，由 `agent` 自己的测试和 `systemtest` 中的真实 agent 验证，因此这个替身不会掩盖 agent 的行为。
 
 其他依赖在测试中都使用真实实现：
 

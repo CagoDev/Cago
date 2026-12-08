@@ -9,10 +9,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
+	"time"
 )
 
 // Only Windows is supported for now. The functions below keep the package
-// compiling on other systems and always fail with errors.ErrUnsupported.
+// compiling on other systems. Those that need system support fail with
+// errors.ErrUnsupported; the rest do nothing or use the standard library.
 
 // ListenPipe is not supported on this system.
 func ListenPipe(name string) (net.Listener, error) {
@@ -61,6 +64,16 @@ func RestrictToCurrentUser(path string) error {
 // interpret VT escape sequences already. restore does nothing either.
 func EnableVirtualTerminalOutput(f *os.File) (restore func() error, err error) {
 	return func() error { return nil }, nil
+}
+
+// processStart is the reference point of MonotonicNanos, taken on first use.
+var processStart = sync.OnceValue(time.Now)
+
+// MonotonicNanos returns a monotonic clock reading in nanoseconds. Only
+// differences between readings are meaningful. On this system it uses Go's
+// monotonic clock.
+func MonotonicNanos() int64 {
+	return int64(time.Since(processStart()))
 }
 
 // CanonicalPath returns the absolute path of the existing file or directory
