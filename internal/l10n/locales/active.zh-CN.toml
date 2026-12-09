@@ -421,6 +421,16 @@ description = "Why the start of a virtual machine failed: a step of the start to
 hash = "sha1-cf06370caeef17137691187bcba28163efd41584"
 other = "超时"
 
+["store.hookTimeoutSyntax"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name and Value the rejected timeout, both in double quotes. 30s, 20m and 1h30m are durations in the syntax of hooks.yaml; do not translate them."
+hash = "sha1-c246431e85bd6b23f908588b0db08862d0ec8fa1"
+other = "{{.Point}}：钩子 {{.Name}}：超时时间 {{.Value}} 无效：应为 30s、20m 或 1h30m 这样的时长"
+
+["store.hookTimeoutZero"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name and Value the rejected timeout, such as 0s, both in double quotes. 1s is a duration (one second)."
+hash = "sha1-7c7d5f9ff9296eddc3977cdedccb48083b26e4da"
+other = "{{.Point}}：钩子 {{.Name}}：超时时间不能少于 1s，设置的是 {{.Value}}"
+
 ["tui.busyDeleting"]
 description = "Status line, when a key asks for an operation on a virtual machine that is being deleted."
 hash = "sha1-fdb7764c3f5dd5e509643e74324942f52ab0b8e9"

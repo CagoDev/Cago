@@ -182,7 +182,11 @@ func TestZeroNameIsRejected(t *testing.T) {
 		"SaveState": func() error {
 			return s.SaveState(zero, store.State{State: vm.Running, PID: 1})
 		},
-		"LoadState": func() error { _, err := s.LoadState(zero); return err },
+		"LoadState":             func() error { _, err := s.LoadState(zero); return err },
+		"LoadHooks":             func() error { _, err := s.LoadHooks(zero); return err },
+		"MarkFirstBootPending":  func() error { return s.MarkFirstBootPending(zero) },
+		"FirstBootPending":      func() error { _, err := s.FirstBootPending(zero); return err },
+		"ClearFirstBootPending": func() error { return s.ClearFirstBootPending(zero) },
 	}
 	for op, call := range ops {
 		if err := call(); !errors.Is(err, vm.ErrInvalidName) {
