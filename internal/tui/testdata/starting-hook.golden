@@ -1,0 +1,7 @@
+Cago — virtual machines
+
+  NAME  STATE                           CPUS  MEMORY  DISK   LAST ERROR
+  dev   running                         2     4GiB    20GiB
+> work  | starting (hook install-node)  4     8GiB    64GiB  boot timed out
+
+↑/↓ move • n new • e edit • d delete • esc cancel start • enter shell • q quit

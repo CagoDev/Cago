@@ -147,17 +147,30 @@ const (
 // The shell understands a small subset of POSIX shell syntax:
 //
 //   - words with single quotes, double quotes and backslash escapes; inside
-//     double quotes, only \" \ \$ \` and backslash-newline are escapes.
-//     Nothing is expanded: $, `, *, and ~ are literal characters;
+//     double quotes, only \" \ \$ \` and backslash-newline are escapes;
+//   - $NAME, $?, $#, $0 to $9, and these and ${N} in braces, outside single
+//     quotes, in words and in redirection targets. $0 is the shell's name,
+//     or ARG0 of bash -c SCRIPT ARG0 ARG..., and $1... the further ARGs;
+//     an unset parameter is empty; outside double quotes the value is
+//     split at blanks into separate arguments, and a word that expands to
+//     nothing unquoted is dropped. Other forms of ${...} fail with status
+//     2; $@, $*, $(...), `...`, *, ? and ~ are literal characters;
+//   - variables: NAME=VALUE words in front of a command are environment
+//     variables of that command and of the shells it starts; a command of
+//     assignments only sets shell variables, which are not exported. A
+//     session starts with HOME, USER, LOGNAME and SHELL exported, as sshd
+//     sets them; PATH and the rest are unset;
 //   - lists separated by ; or newlines, with && and ||;
-//   - >/dev/null, 2>/dev/null, >&2, 1>&2 and 2>&1, and # comments.
+//   - > FILE, >> FILE, 2> FILE (FILE may be /dev/null), >&2, 1>&2 and
+//     2>&1, and # comments. Redirections are made in order, so that an
+//     error message of one goes where standard error points at that moment.
 //
 // Pipes, background jobs, subshells, input redirection, other redirections
 // and compound commands (if, while, ...) fail with status 2. An unknown
 // command fails with status 127 and "command not found" on standard error.
 // The commands are:
 //
-//	bash|sh [-l] -c SCRIPT [ARG...]  run SCRIPT in a new shell (arguments are ignored)
+//	bash|sh [-l] -c SCRIPT [ARG...]  run SCRIPT in a new shell, ARGs as $0, $1...
 //	bash|sh [-l]                     read commands from standard input (see above)
 //	exec COMMAND [ARG...]            run COMMAND, then end the shell with its status
 //	exit [N]                         end the shell
@@ -165,6 +178,15 @@ const (
 //	pwd, echo ARG..., true, false
 //	cat [FILE|-]...                  - or no argument: standard input
 //	tee FILE                         standard input to standard output and FILE
+//	rm [-f] [--] FILE...             removes files; -f ignores missing ones
+//	sleep N[s|m|h|d]...              waits on a timer, so a fake clock drives it;
+//	                                 N may be inf or infinity, not negative
+//	set [-+]e, [-+]u, [-+]o errexit|nounset|pipefail
+//	                                 -e: a failing command that && or || does not
+//	                                 test ends the shell with its status; -u:
+//	                                 expanding an unset variable ends a
+//	                                 non-interactive shell with status 127; pipefail
+//	                                 changes nothing without pipes
 //	cloud-init status --wait         a dot every 0.25 s until cloud-init is done, then
 //	                                 the status line; see CloudInitResult
 //	sudo mkdir -p -- DIR
@@ -178,14 +200,17 @@ const (
 //	                                 waits until DIR is mounted
 //
 // This covers the commands of guestssh (bash -lc SCRIPT with
-// cd -- DIR || exit 125, and exec bash -l) and of mount.
+// cd -- DIR || exit 125, and exec bash -l), of mount, and of the agent's
+// guest hooks (NAME='VALUE'... bash -lc 'exec bash -c "$1"' bash 'SCRIPT', then
+// cat 'FILE' 2>/dev/null; rm -f 'FILE' for the hook's message).
 //
 // # File system
 //
 // The guest's files are kept in memory. The directories /, /home, /mnt and
 // /tmp belong to root, /home/cago to User; User can create files only in
-// its own directories and in /tmp, and sudo mkdir creates directories
-// that belong to root. /proc/sys/kernel/random/boot_id holds a random ID
+// its own directories and in /tmp, write only its own files, and remove
+// files from its own directories and its own files from /tmp (which is
+// sticky); sudo mkdir creates directories that belong to root. /proc/sys/kernel/random/boot_id holds a random ID
 // that changes with every boot, as on Linux.
 //
 // sshfs mounts the SFTP server at the other end of the session on DIR:
@@ -194,7 +219,8 @@ const (
 // must include slave (or passive); idmap=user and dcache_timeout=N are
 // accepted, any other option fails. DIR must be a directory belonging to
 // User and not yet mounted; mounts do not nest. While mounted, paths below
-// DIR are files of the server: cd, cat and tee use them. The mount ends,
+// DIR are files of the server: cd, cat, tee, rm and redirections use
+// them. The mount ends,
 // and sshfs exits, when fusermount3 unmounts DIR (status 0), when the SFTP
 // connection ends (status 1) or when the session ends. Root (sudo) has no
 // access to a mount, as without allow_other. [Machine.Mounts] lists the

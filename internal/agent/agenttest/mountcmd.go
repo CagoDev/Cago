@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -27,6 +28,25 @@ const mountWaitScript = `until mountpoint -q -- "$1"; do sleep 0.1; done`
 
 // Mounts returns the guest directories on which sshfs is mounted, sorted.
 func (m *Machine) Mounts() []string { return m.fs.mounted() }
+
+// Files returns the sorted absolute paths of the regular files directly in
+// the guest directory dir (an absolute path; it is cleaned), not those in
+// its subdirectories, or nil if there are none, dir does not exist, is not
+// a directory or is not absolute. It lists the guest's own files only, not
+// those of a host directory mounted on or below dir.
+//
+// Files is safe for concurrent use and works in every state of the machine:
+// a reboot empties /tmp, as on the real guest, so files there are gone once
+// the guest has rebooted, while files elsewhere remain. After the machine
+// has exited, by Stop, a power-off or Crash, Files lists what the guest held
+// when it exited, so that a test can check what a run left behind (a real
+// guest would lose /tmp at its next boot).
+func (m *Machine) Files(dir string) []string {
+	if !path.IsAbs(dir) {
+		return nil
+	}
+	return m.fs.files(path.Clean(dir))
+}
 
 // fusermount3 runs fusermount3 -uz -- DIR, a lazy unmount.
 func (p *process) fusermount3(args []string) int {

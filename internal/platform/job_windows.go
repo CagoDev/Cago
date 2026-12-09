@@ -21,13 +21,23 @@ type Job struct {
 }
 
 // NewJob creates a Job. Processes in it are not allowed to break away.
-func NewJob() (*Job, error) {
+func NewJob() (*Job, error) { return newJob(0) }
+
+// NewBreakawayJob creates a Job whose processes may start processes outside
+// it with CREATE_BREAKAWAY_FROM_JOB, as SpawnDetached does. Other processes
+// they start stay in the job. The agent and its host hooks run in such jobs,
+// so that the agent of another virtual machine, started from a hook, does
+// not end with them.
+func NewBreakawayJob() (*Job, error) { return newJob(windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK) }
+
+// newJob creates a kill-on-close Job with the additional limit flags.
+func newJob(flags uint32) (*Job, error) {
 	h, err := windows.CreateJobObject(nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("create job object: %w", err)
 	}
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | flags
 	_, err = windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation,
 		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
 	if err != nil {

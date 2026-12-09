@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -56,6 +57,19 @@ type Config struct {
 	// and returns it.
 	Prepare func(ctx context.Context) error
 
+	// Spec is the specification of the virtual machine, as in its vm.yaml.
+	// Hooks receive it in CAGO_VM_CPUS, CAGO_VM_MEMORY and CAGO_VM_DISK
+	// (hooks.md §7); the machine itself is configured by Machine.
+	Spec vm.Spec
+	// HostEnv is the environment of the agent process, as "NAME=value"
+	// entries. Host hooks run with it and the CAGO_ variables of hooks.md
+	// §7, which replace entries of the same name. The agent does not read
+	// its own environment, so that tests can give it one.
+	HostEnv []string
+	// Executable is the absolute path of cago.exe, which host hooks receive
+	// in CAGO_EXE to call cago -d.
+	Executable string
+
 	// SSHTimeout bounds the wait for the guest's SSH server after the
 	// machine has started. Zero means DefaultSSHTimeout.
 	SSHTimeout time.Duration
@@ -67,12 +81,23 @@ type Config struct {
 	// of it, then the shutdown of the machine. If the machine has not exited
 	// by then, Run gives up waiting and returns an error; the caller ends
 	// the machine with the agent process (in production, through the job
-	// object that QEMU belongs to). Zero means DefaultStopTimeout.
+	// object that QEMU belongs to). Zero means DefaultStopTimeout. The
+	// pre-stop hooks before and the post-stop hooks after have budgets of
+	// their own, vm.StopHookBudget each (hooks.md §8).
 	StopTimeout time.Duration
 
 	// startMount starts a mount; nil means mount.Start. Tests replace it
 	// to hold mount starts.
 	startMount func(ctx context.Context, client *ssh.Client, hostDir, guestDir string) (*mount.Mount, error)
+	// runHost runs the process of a host hook and returns its exit status
+	// and, if not nil, what the hook left running, which the agent closes
+	// once the virtual machine has stopped; nil means runProcess. It must
+	// end the process, and everything it has started in its job, once ctx
+	// ends, and then return ctx's error, with leftovers also then if
+	// something outside the job remains; any other error means that the
+	// process could not be started. Tests in synctest bubbles, which cannot
+	// wait for real processes, replace it.
+	runHost func(ctx context.Context, cmd hostCommand) (status int, leftovers io.Closer, err error)
 }
 
 // DefaultSSHTimeout is the default of Config.SSHTimeout.
@@ -126,6 +151,9 @@ func (cfg Config) withDefaults() Config {
 	if cfg.startMount == nil {
 		cfg.startMount = mount.Start
 	}
+	if cfg.runHost == nil {
+		cfg.runHost = runProcess
+	}
 	return cfg
 }
 
@@ -147,6 +175,18 @@ type agent struct {
 	cfg Config
 	log *slog.Logger
 	hub *hub
+
+	// hooks are the hooks of the virtual machine, read once Prepare has
+	// succeeded; firstBoot reports whether its first-boot marker was
+	// pending then (hooks.md §3).
+	hooks     vm.Hooks
+	firstBoot bool
+
+	// readyCtx is the context of the ready hooks; stopReady, called when
+	// teardown begins, ends them.
+	readyCtx   context.Context
+	stopReady  context.CancelFunc
+	readyHooks sync.WaitGroup // goroutine of the ready hooks
 
 	// stopCtx is cancelled, by requestStop, once a stop has been requested.
 	stopCtx     context.Context
@@ -172,6 +212,9 @@ type agent struct {
 	// yet, or nil; the final one does.
 	unreported error
 	ssh        *guestConn // the agent's own connection to the guest, or nil
+	// leftovers are what host hooks left running, ended once the virtual
+	// machine has stopped.
+	leftovers []io.Closer
 	// mounts are the active mounts by host directory, as first requested.
 	mounts map[string]*mount.Mount
 	// pending are the mounts being started, by host directory.
@@ -184,16 +227,20 @@ type agent struct {
 // Only one agent runs a virtual machine at a time: if another holds the
 // virtual machine's lock (the store's VMPaths(name).Lock), Run returns an
 // error wrapping platform.ErrLocked. Holding the lock, Run calls
-// Config.Prepare, then serves the api and starts the virtual machine. The state is recorded in the store on every
-// change. Cancelling ctx stops the virtual machine, as a client's Stop does.
+// Config.Prepare and reads the hooks of the virtual machine (hooks.md), then
+// serves the api and starts the virtual machine, running the hooks at their
+// points. The state is recorded in the store on every change. Cancelling ctx
+// stops the virtual machine, as a client's Stop does.
 //
 // Run returns nil once the virtual machine has stopped cleanly, because a
 // stop was requested (whatever the machine did after that, such as a start
 // that the stop cancelled) or the guest powered off after it was ready, and
-// otherwise the error that ended it, for example a failed boot, a guest that
-// shut down during boot, a crash or a shutdown that took longer than
-// Config.StopTimeout. That error is also recorded in the store, with the
-// stopped state, until the next start. Run closes cfg.Listener in any case.
+// otherwise the error that ended it, for example a failed boot (a hook that
+// blocked the start among them), a guest that shut down during boot, a crash
+// or a shutdown that took longer than Config.StopTimeout. A failure to read
+// the hooks is handled as one of Prepare. That error is also recorded in the
+// store, with the stopped state, until the next start. Run closes
+// cfg.Listener in any case.
 func Run(ctx context.Context, cfg Config) error {
 	if cfg.Listener == nil {
 		return errors.New("agent: no listener")
@@ -209,19 +256,32 @@ func Run(ctx context.Context, cfg Config) error {
 	defer unlock()
 	if cfg.Prepare != nil {
 		if err := cfg.Prepare(ctx); err != nil {
-			err = l10n.Wrap(err, msgPrepare, l10n.Data{"Name": cfg.Name.String()})
-			if saveErr := cfg.Store.SaveState(cfg.Name, store.State{State: vm.Stopped, Err: err}); saveErr != nil {
-				err = fmt.Errorf("%w; %w", err, saveErr)
-			}
-			return err
+			return failPreparing(cfg, err)
 		}
+	}
+	// The hooks are read on every start, so that changes take effect at the
+	// next one (hooks.md §4); whether this is the first boot is decided
+	// once, here, so that every hook of this run sees the same answer.
+	hooks, err := cfg.Store.LoadHooks(cfg.Name)
+	if err != nil {
+		return failPreparing(cfg, err)
+	}
+	firstBoot, err := cfg.Store.FirstBootPending(cfg.Name)
+	if err != nil {
+		return failPreparing(cfg, err)
 	}
 
 	cfg = cfg.withDefaults()
-	a := &agent{cfg: cfg, log: cfg.Logger, hub: newHub(watchBuffer), mounts: make(map[string]*mount.Mount), pending: make(map[string]*mountCall)}
+	a := &agent{
+		cfg: cfg, log: cfg.Logger, hub: newHub(watchBuffer),
+		hooks: hooks, firstBoot: firstBoot,
+		mounts: make(map[string]*mount.Mount), pending: make(map[string]*mountCall),
+	}
 	a.stopCtx, a.requestStop = context.WithCancel(context.Background())
 	a.mountCtx, a.stopMounting = context.WithCancel(context.Background())
+	a.readyCtx, a.stopReady = context.WithCancel(context.Background())
 	defer a.requestStop()
+	defer a.stopReady()
 	// Starting before serving: every request sees a virtual machine that is
 	// starting or later, so a stop is never taken for one before the start.
 	a.apply(vm.StartRequested())
@@ -240,8 +300,8 @@ func Run(ctx context.Context, cfg Config) error {
 	// Cancelling ctx requests a stop, like a client does.
 	stopOnCancel := context.AfterFunc(ctx, func() { _ = a.Stop(context.Background()) })
 
-	result := a.run()
-	if err := a.teardown(); err != nil {
+	end, result := a.run()
+	if err := a.teardown(end.preStop); err != nil {
 		a.recordError(err)
 		if result == nil {
 			result = err
@@ -250,6 +310,11 @@ func Run(ctx context.Context, cfg Config) error {
 	stopOnCancel()
 
 	// The order of the end matters to clients:
+	//  0. The post-stop hooks run once the machine has exited, or teardown
+	//     has given up on it, whatever the reason, while the virtual
+	//     machine is still stopping and this agent still holds its lock,
+	//     so that they never overlap with the next start (hooks.md §2).
+	//     Then what host hooks left running ends (hooks.md §5).
 	//  1. The final state change reaches the watchers; state.json still
 	//     names this agent, which holds the virtual machine.
 	//  2. The event streams end and the server stops, after requests in
@@ -258,6 +323,8 @@ func Run(ctx context.Context, cfg Config) error {
 	//  4. The lock is released (by the deferred unlock), so another agent
 	//     may start. Recording the state after the release instead could
 	//     overwrite the state of an agent that has started meanwhile.
+	a.runStopHooks(vm.HookPostStop, postStopEnv(result, end.requested)...)
+	a.endLeftovers()
 	a.apply(vm.Exited())
 	a.hub.close()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
@@ -271,6 +338,17 @@ func Run(ctx context.Context, cfg Config) error {
 	a.saveStateLocked()
 	a.mu.Unlock()
 	return result
+}
+
+// failPreparing records err, a failure of the preparation under the lock
+// (Config.Prepare, or reading the hooks), in the store, with the virtual
+// machine stopped, and returns it: the virtual machine never started.
+func failPreparing(cfg Config, err error) error {
+	err = l10n.Wrap(err, msgPrepare, l10n.Data{"Name": cfg.Name.String()})
+	if saveErr := cfg.Store.SaveState(cfg.Name, store.State{State: vm.Stopped, Err: err}); saveErr != nil {
+		err = fmt.Errorf("%w; %w", err, saveErr)
+	}
+	return err
 }
 
 // connLostError is a boot failure that may mean that the machine is
@@ -367,11 +445,13 @@ var (
 // run boots the virtual machine and keeps it running until a stop is
 // requested, the boot fails or the machine exits by itself. It returns why
 // the virtual machine is ending: nil for a requested stop or a clean
-// shutdown of the guest, otherwise the failure. It applies the failure, and
-// if the machine has exited also Exited, so that from then on the virtual
-// machine is no longer running. Either way, it marks the agent as tearing
+// shutdown of the guest, otherwise the failure, and how it ended, for the
+// stop hooks. It applies the failure, and if the machine has exited also
+// Exited, so that from then on the virtual machine is no longer running;
+// with post-stop hooks, the virtual machine is stopping instead until they
+// have run (see machineExited). Either way, it marks the agent as tearing
 // down before it returns.
-func (a *agent) run() error {
+func (a *agent) run() (ending, error) {
 	defer a.beginTeardown()
 	m := a.cfg.Machine
 	bootCtx, cancelBoot := context.WithCancel(a.stopCtx)
@@ -390,6 +470,7 @@ func (a *agent) run() error {
 		if a.setClient(client) != nil {
 			a.apply(vm.Ready())
 			ready = true
+			a.startReadyHooks()
 		}
 		select {
 		case <-a.stopCtx.Done():
@@ -407,14 +488,22 @@ func (a *agent) run() error {
 		case <-exit.C:
 		case <-a.stopCtx.Done():
 			exit.Stop()
-			return err
+			return ending{}, err
 		}
 		exit.Stop()
 	}
 	if a.stopCtx.Err() != nil {
 		// A stop was requested: whatever the machine did since, for example
-		// a start that the stop cancelled, is the stop's doing.
-		return nil
+		// a start that the stop cancelled, is the stop's doing. The pre-stop
+		// hooks run only for a virtual machine that was running and still
+		// is (hooks.md §2).
+		end := ending{requested: true}
+		select {
+		case <-m.Done():
+		default:
+			end.preStop = ready
+		}
+		return end, nil
 	}
 	select {
 	case <-m.Done():
@@ -423,15 +512,56 @@ func (a *agent) run() error {
 		if err == nil && !ready {
 			err = errShutDownDuringBoot
 		}
-		if err != nil {
-			a.apply(vm.Failed(err))
-		}
-		a.apply(vm.Exited())
-		return err
+		a.machineExited(err)
+		return ending{}, err
 	default:
 	}
 	a.apply(vm.Failed(err))
-	return err
+	return ending{}, err
+}
+
+// ending is how run ended, as far as the stop hooks are concerned.
+type ending struct {
+	// requested reports that the virtual machine ends because a stop was
+	// requested.
+	requested bool
+	// preStop reports that the pre-stop hooks are to run: the stop was
+	// requested while the virtual machine was running.
+	preStop bool
+}
+
+// machineExited records that the machine has exited by itself, with err,
+// the failure, or nil for a clean shutdown of a guest that was ready. The
+// virtual machine is then stopped at once, unless post-stop hooks are still
+// to run: until they have, it is stopping (Run applies Exited after them).
+func (a *agent) machineExited(err error) {
+	postStop := len(a.hooks.At(vm.HookPostStop)) > 0
+	switch {
+	case err != nil:
+		a.apply(vm.Failed(err))
+	case postStop:
+		// The transition of a stop, without one having been requested.
+		a.apply(vm.StopRequested())
+	}
+	if !postStop {
+		a.apply(vm.Exited())
+	}
+}
+
+// postStopEnv returns the variables that only post-stop hooks have
+// (hooks.md §7), for a virtual machine that ended with result, the error
+// Run returns, after a stop if requested. Every failure, also one of the
+// shutdown after a requested stop, is reported as failed, so that
+// CAGO_ERROR is set exactly when CAGO_STOP_REASON is failed.
+func postStopEnv(result error, requested bool) []envVar {
+	reason, text := stopGuestShutdown, ""
+	switch {
+	case result != nil:
+		reason, text = stopFailed, result.Error()
+	case requested:
+		reason = stopRequested
+	}
+	return []envVar{{"CAGO_STOP_REASON", reason}, {"CAGO_ERROR", text}}
 }
 
 // beginTeardown marks the agent as tearing down: from now on it accepts no
@@ -447,7 +577,16 @@ func (a *agent) beginTeardown() {
 // returns an error if the machine did not exit within Config.StopTimeout.
 // The mounts get at most half of that time to end: a mount stuck, for
 // example, in a host file operation must not keep the guest running.
-func (a *agent) teardown() error {
+//
+// The ready hooks end first. Then, with preStop, the pre-stop hooks run,
+// while the agent still has its connection to the guest and the mounts
+// work; they have a budget of their own (hooks.md §8), so StopTimeout
+// starts after them.
+func (a *agent) teardown(preStop bool) error {
+	a.stopReadyHooks()
+	if preStop {
+		a.runStopHooks(vm.HookPreStop)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), a.cfg.StopTimeout)
 	defer cancel()
 	// Closing the connection right away also ends mounts whose sessions
@@ -501,23 +640,54 @@ func lock(st *store.Store, name vm.Name) (unlock func() error, err error) {
 	return unlock, nil
 }
 
-// boot starts the machine and waits until the guest is ready.
+// boot starts the machine and waits until the guest is ready: the pre-start
+// hooks before the machine starts, cloud-init, then the first-boot and boot
+// hooks. A hook that fails fails the boot (hooks.md §2.1); ending ctx ends
+// the hook that is running.
 func (a *agent) boot(ctx context.Context) (*guestssh.Client, error) {
-	a.progress(vm.StageStartingVM)
+	// No progress is reported for pre-start: its stage would come before
+	// those that clients may have seen already from the start of the
+	// virtual machine, such as creating the disk.
+	if err := a.runHooks(ctx, vm.HookPreStart, false); err != nil {
+		return nil, err
+	}
+	a.progress(vm.Progress{Stage: vm.StageStartingVM})
 	if err := a.cfg.Machine.Start(ctx); err != nil {
 		return nil, err
 	}
-	a.progress(vm.StageWaitingForSSH)
+	a.progress(vm.Progress{Stage: vm.StageWaitingForSSH})
 	client, err := a.waitSSH(ctx)
 	if err != nil {
 		return nil, err
 	}
-	a.progress(vm.StageProvisioning)
+	a.progress(vm.Progress{Stage: vm.StageProvisioning})
 	if err := a.waitCloudInit(ctx, client); err != nil {
 		client.Close()
 		return nil, err
 	}
+	if err := a.bootHooks(ctx); err != nil {
+		client.Close()
+		return nil, err
+	}
 	return client, nil
+}
+
+// bootHooks runs the first-boot hooks, if the first-boot marker was pending,
+// then the boot hooks. Once the first-boot hooks have all succeeded, or if
+// there are none, the marker is removed (hooks.md §3), before the boot hooks
+// run, so that a boot hook that fails does not make them run again.
+func (a *agent) bootHooks(ctx context.Context) error {
+	if a.firstBoot {
+		if err := a.runHooks(ctx, vm.HookFirstBoot, true); err != nil {
+			return err
+		}
+		if err := a.cfg.Store.ClearFirstBootPending(a.cfg.Name); err != nil {
+			// The first-boot hooks will run again at the next start,
+			// which they must allow for anyway.
+			a.log.Error("clear the first-boot marker", "err", err)
+		}
+	}
+	return a.runHooks(ctx, vm.HookBoot, true)
 }
 
 // waitCloudInit waits until cloud-init has finished in the guest, at most
@@ -584,16 +754,21 @@ func (a *agent) connect(ctx context.Context) (*guestssh.Client, error) {
 	return guestssh.Connect(ctx, conn, guestssh.Config{PrivateKey: a.cfg.PrivateKey, KnownHostKey: a.cfg.HostKey})
 }
 
-// progress publishes that the boot has reached stage.
+// progress publishes that the boot has reached p.Stage, and for
+// vm.StageRunningHooks which hook it runs (p.Hook).
 // Nothing is published once the virtual machine has stopped starting.
-func (a *agent) progress(stage vm.Stage) {
+func (a *agent) progress(p vm.Progress) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.state != vm.Starting {
 		return
 	}
-	a.log.Info("boot", "stage", stage)
-	a.hub.publish(vm.Progress{Stage: stage})
+	if p.Hook != "" {
+		a.log.Info("boot", "stage", p.Stage, "hook", p.Hook)
+	} else {
+		a.log.Info("boot", "stage", p.Stage)
+	}
+	a.hub.publish(p)
 }
 
 // apply feeds in to the state machine, records the new state and publishes

@@ -65,6 +65,9 @@ type world struct {
 	image  []byte
 	// tuiRuns counts the calls of Env.RunTUI.
 	tuiRuns atomic.Int32
+	// languages are the preferred languages of the user; none means
+	// English.
+	languages []string
 }
 
 // newWorld returns a new world.
@@ -204,7 +207,7 @@ func (w *world) cagoWithInput(input string, args ...string) result {
 			w.tuiRuns.Add(1)
 			return nil
 		},
-		Localizer: l10n.New(),
+		Localizer: l10n.New(w.languages...),
 	})
 	return result{code: code, stdout: w.read(prefix + ".stdout"), stderr: w.read(prefix + ".stderr")}
 }
@@ -300,6 +303,10 @@ func (l *launcher) launch(_ context.Context, n vm.Name) error {
 	if err != nil {
 		return err
 	}
+	spec, err := l.store.Load(n)
+	if err != nil {
+		return err
+	}
 	mcfg := agenttest.Config{
 		HostKey: hostKey, AuthorizedKey: authorized,
 		BootDelay: bootDelay, CloudInitDelay: cloudInitDelay, ShutdownDelay: shutdownDelay,
@@ -318,7 +325,7 @@ func (l *launcher) launch(_ context.Context, n vm.Name) error {
 		defer l.wg.Done()
 		r.result <- agent.Run(l.ctx, agent.Config{
 			Name: n, Store: l.store, Machine: r.machine, Listener: r.l,
-			PrivateKey: priv, HostKey: hostLine, PID: pid,
+			PrivateKey: priv, HostKey: hostLine, PID: pid, Spec: spec,
 			Logger: slog.New(slog.DiscardHandler),
 		})
 	}()

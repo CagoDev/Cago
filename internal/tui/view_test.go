@@ -123,6 +123,16 @@ func TestViewBusyRowAndStatus(t *testing.T) {
 	checkGolden(t, m, "busy")
 }
 
+func TestViewStartingHook(t *testing.T) {
+	t.Parallel()
+	work := mustName(t, "work")
+	m := listed(t, sized(t, newTestModel()), twoVMs(t))
+	m, _ = keys(t, m, "j")
+	m, j, _ := starting(t, m, work, "s")
+	m, _ = next(t, m, j, startProgressMsg{name: work, stage: vm.StageRunningHooks, hook: "install-node"})
+	checkGolden(t, m, "starting-hook")
+}
+
 func TestViewConfirmDelete(t *testing.T) {
 	t.Parallel()
 	m := listed(t, sized(t, newTestModel()), twoVMs(t))

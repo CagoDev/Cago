@@ -12,6 +12,7 @@ const (
 	vmsDir       = "vms"
 	dataDir      = "data"
 	vmConfigFile = "vm.yaml"
+	hooksFile    = "hooks.yaml"
 	stateFile    = "state.json"
 )
 
@@ -22,6 +23,9 @@ type VMPaths struct {
 	ConfigDir string
 	// Config is the virtual machine configuration vms/<name>/vm.yaml.
 	Config string
+	// Hooks is the optional hook configuration vms/<name>/hooks.yaml
+	// (hooks.md §4).
+	Hooks string
 	// DataDir is the directory maintained by Cago, data/<name>.
 	DataDir string
 	// Disk is the system disk data/<name>/disk.qcow2.
@@ -34,6 +38,10 @@ type VMPaths struct {
 	// KnownHosts holds the SSH host keys of the guest,
 	// data/<name>/known_hosts.
 	KnownHosts string
+	// FirstBootPending is the empty marker file
+	// data/<name>/first-boot-pending, present until the first-boot hooks
+	// have succeeded once (hooks.md §3).
+	FirstBootPending string
 	// Logs is the log directory data/<name>/logs.
 	Logs string
 	// Lock is the lock file run/<name>.lock held by the VM's agent while it
@@ -53,15 +61,17 @@ func (s *Store) VMPaths(name vm.Name) VMPaths {
 	cfg := filepath.Join(s.home, vmsDir, name.String())
 	data := filepath.Join(s.home, dataDir, name.String())
 	return VMPaths{
-		ConfigDir:  cfg,
-		Config:     filepath.Join(cfg, vmConfigFile),
-		DataDir:    data,
-		Disk:       filepath.Join(data, "disk.qcow2"),
-		CIData:     filepath.Join(data, "cidata.iso"),
-		State:      filepath.Join(data, stateFile),
-		KnownHosts: filepath.Join(data, "known_hosts"),
-		Logs:       filepath.Join(data, "logs"),
-		Lock:       filepath.Join(s.RunDir(), name.String()+".lock"),
+		ConfigDir:        cfg,
+		Config:           filepath.Join(cfg, vmConfigFile),
+		Hooks:            filepath.Join(cfg, hooksFile),
+		DataDir:          data,
+		Disk:             filepath.Join(data, "disk.qcow2"),
+		CIData:           filepath.Join(data, "cidata.iso"),
+		State:            filepath.Join(data, stateFile),
+		KnownHosts:       filepath.Join(data, "known_hosts"),
+		FirstBootPending: filepath.Join(data, "first-boot-pending"),
+		Logs:             filepath.Join(data, "logs"),
+		Lock:             filepath.Join(s.RunDir(), name.String()+".lock"),
 	}
 }
 

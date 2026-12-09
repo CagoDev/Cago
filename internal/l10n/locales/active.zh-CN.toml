@@ -28,6 +28,41 @@ description = "Error: the system in the virtual machine shut down by itself befo
 hash = "sha1-11dab87e588fd66f2a38d78919d1e5dd563f7c85"
 other = "虚拟机内系统在启动过程中关机"
 
+["agent.hookBlocked"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, stopped the start on purpose. Name is the hook's name and Point the moment it runs at, such as pre-start, both as written in the hook configuration; do not translate them. Reason is the hook's own explanation, shown as the hook wrote it."
+hash = "sha1-96c159e6f1b20afac41833bf3e5faee0fc91b7a3"
+other = "钩子 {{.Name}}（{{.Point}}）阻止了启动：{{.Reason}}"
+
+["agent.hookConnLost"]
+description = "Error: a hook running in the virtual machine lost its connection to the virtual machine before it ended, as when the system in the virtual machine shuts down. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. The reason follows after a colon."
+hash = "sha1-c0b6dabec297e98f6b68998ed587397379d357ba"
+other = "钩子 {{.Name}}（{{.Point}}）与虚拟机的连接中断"
+
+["agent.hookDriveRelative"]
+description = "Error: the program of a hook is a Windows path relative to the current directory of a drive, such as C:hook.exe or \\hooks\\hook.exe, which is not allowed. Program is that path; Dir is the configuration directory of the virtual machine, a Windows path."
+hash = "sha1-ce12f944cba4d1fe3d8b39e2689600f1139f5a4b"
+other = "程序 {{.Program}} 是相对于某个驱动器当前目录的路径；请使用绝对路径，或相对于 {{.Dir}} 的路径"
+
+["agent.hookFailed"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, failed. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Status is the exit status, a number; Output is the end of what the hook printed, possibly several lines."
+hash = "sha1-542b9425abe4dbefce52e60661b468501ec26163"
+other = "钩子 {{.Name}}（{{.Point}}）失败，退出状态 {{.Status}}：{{.Output}}"
+
+["agent.hookFailedSilently"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, failed without printing anything. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Status is the exit status, a number."
+hash = "sha1-b3948cf2b879decdb392d46705af9d6244b407ae"
+other = "钩子 {{.Name}}（{{.Point}}）失败，退出状态 {{.Status}}"
+
+["agent.hookStart"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, could not be started. Name is the hook's name and Point the moment it runs at, such as pre-start, both as written in the hook configuration; do not translate them. The reason follows after a colon."
+hash = "sha1-f1d961b10a9148863d889c612bc8bc9db1cef6dd"
+other = "启动钩子 {{.Name}}（{{.Point}}）"
+
+["agent.hookTimeout"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, was still running after its time limit and was ended. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Timeout is a Go duration such as 10m0s."
+hash = "sha1-5484e916e37c6ee949f7d93dd2e6fd96b10e360b"
+other = "钩子 {{.Name}}（{{.Point}}）超过 {{.Timeout}} 仍未结束"
+
 ["agent.mount"]
 description = "Error: the host directory Dir, a Windows path, could not be made available in the virtual machine. The reason follows after a colon."
 hash = "sha1-48c631177a67ca6c412d514c6dc88da1f8dd3849"
@@ -246,6 +281,11 @@ description = "A step of starting the virtual machine Name, shown on standard er
 hash = "sha1-310d2090cf3e199cd624f75a6e0af381791f323f"
 other = "正在启动 {{.Name}}：{{.Stage}}"
 
+["cli.progressHook"]
+description = "Shown on standard error while the virtual machine Name boots and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\"."
+hash = "sha1-655a702e548988896e3671e3e5a5b33fd5f0815a"
+other = "正在启动 {{.Name}}：正在运行钩子 {{.Hook}}"
+
 ["cli.seeHelp"]
 description = "Shown after a mistake on the command line."
 hash = "sha1-89b5c7d8de1dbae4f94825a05ccb7c9eedffaeb9"
@@ -280,6 +320,11 @@ other = "数据目录"
 description = "Error: the disk of the virtual machine is larger than its configuration asks for, and disks cannot be made smaller. Current and Want are sizes such as 20GiB."
 hash = "sha1-9ed042e37b49a655cf46fbfcfff4e42656b28376"
 other = "磁盘不能缩小：当前为 {{.Current}}，配置要求 {{.Want}}"
+
+["main.executable"]
+description = "Error: the background process for the virtual machine could not find the path of its own program, cago.exe, which hooks need. The reason follows after a colon."
+hash = "sha1-6d18d78578a386982f8bd8e6b7a69ebfd2fd5c27"
+other = "查找 cago 程序的路径"
 
 ["main.hostKey"]
 description = "Error: the SSH host key of the virtual machine that cago recorded when creating it cannot be read. The reason follows after a colon."
@@ -415,6 +460,16 @@ other = "虚拟机在启动过程中被停止"
 description = "Why the start of a virtual machine failed: a step of the start took too long. Shown on its own only rarely; the errors that name the step have messages of their own."
 hash = "sha1-cf06370caeef17137691187bcba28163efd41584"
 other = "超时"
+
+["store.hookTimeoutSyntax"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name and Value the rejected timeout, both in double quotes. 30s, 20m and 1h30m are durations in the syntax of hooks.yaml; do not translate them."
+hash = "sha1-c246431e85bd6b23f908588b0db08862d0ec8fa1"
+other = "{{.Point}}：钩子 {{.Name}}：超时时间 {{.Value}} 无效：应为 30s、20m 或 1h30m 这样的时长"
+
+["store.hookTimeoutZero"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name and Value the rejected timeout, such as 0s, both in double quotes. 1s is a duration (one second)."
+hash = "sha1-7c7d5f9ff9296eddc3977cdedccb48083b26e4da"
+other = "{{.Point}}：钩子 {{.Name}}：超时时间不能少于 1s，设置的是 {{.Value}}"
 
 ["tui.busyDeleting"]
 description = "Status line, when a key asks for an operation on a virtual machine that is being deleted."
@@ -761,6 +816,11 @@ description = "Written to the console while a virtual machine boots before its s
 hash = "sha1-ccca8e0f76e3e79e12fdb9821b1c1c08207538f7"
 other = "{{.Stage}}…"
 
+["tui.stageProgressHook"]
+description = "Written to the console while a virtual machine boots before its shell starts and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\"."
+hash = "sha1-8ce1d063a2c60988e18a9738df22bb73dbdee138"
+other = "正在运行钩子 {{.Hook}}…"
+
 ["tui.stageShortCreatingDisk"]
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the disk is created. A few words."
 hash = "sha1-3bdbe8f44f856d84338e318178cfff8f6a1f7484"
@@ -775,6 +835,11 @@ other = "下载镜像"
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is set up on its first boot. A few words."
 hash = "sha1-4ef22e16527c468fd82b4a6e38d661e87d6b9314"
 other = "首次启动配置"
+
+["tui.stageShortRunningHooks"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the user's hooks (commands run at fixed moments of the boot) are running. A few words."
+hash = "sha1-8ffb8a4d7b1969fcf7d8ec5a2923d50dbbe1e9d2"
+other = "运行钩子"
 
 ["tui.stageShortStartingVM"]
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is started. A few words."
@@ -815,6 +880,11 @@ other = "保存中"
 description = "State column of the table while a virtual machine is being started; short."
 hash = "sha1-b10e5ca8bcb0ad7cbe11e473ea8cb8931c15e6da"
 other = "启动中"
+
+["tui.stateStartingHook"]
+description = "State column of the table while a virtual machine is being started and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\". Short."
+hash = "sha1-ce61123169c5d6700f9a3ef14388c8b57b4fa249"
+other = "启动中（钩子 {{.Hook}}）"
 
 ["tui.stateStartingStage"]
 description = "State column of the table while a virtual machine is being started; Stage is the boot stage in a few words, such as \"waiting for SSH\"."
@@ -874,6 +944,65 @@ other = "磁盘大小不能缩小：从 {{.From}} 改为 {{.To}}"
 description = "Path is a Windows path in double quotes, with each backslash doubled; Component is \".\" or \"..\" in double quotes."
 hash = "sha1-cb57c5f40c10db6366d1f4c94cc854879a83921b"
 other = "宿主机路径 {{.Path}} 包含 {{.Component}} 路径段"
+
+["vm.hookDuplicate"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes."
+hash = "sha1-d4cbaa428dc67672162bd9753d0613c05dad8d33"
+other = "{{.Point}}：已有名为 {{.Name}} 的钩子"
+
+["vm.hookGuestNotAllowed"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. guest and host are keys of hooks.yaml; do not translate them."
+hash = "sha1-4df89874bbd75a9350985d93e90e8cca14abecd2"
+other = "{{.Point}}：钩子 {{.Name}} 不能在虚拟机内运行：{{.Point}} 只允许 host 钩子"
+
+["vm.hookNUL"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. NUL is the character with code 0."
+hash = "sha1-39e9aca05bb3eecbfd938a305c61366cf0a178ed"
+other = "{{.Point}}：钩子 {{.Name}} 包含 NUL 字符"
+
+["vm.hookName"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is the rejected name in double quotes; Max is a number. The letters are the ASCII letters a to z."
+hash = "sha1-1600e66f76fc2714d3c39285b2fe9368c0e28f40"
+other = "{{.Point}}：钩子名称 {{.Name}} 无效：应为 1 到 {{.Max}} 个小写字母、数字或 '-'，并以字母开头"
+
+["vm.hookNameEmpty"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it."
+hash = "sha1-35c4908659157c8e5932a3aa0869bd8075f0b862"
+other = "{{.Point}}：有一个钩子没有名称"
+
+["vm.hookProgram"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. host is a key of hooks.yaml; do not translate it."
+hash = "sha1-93069e204640e49cb8fd0e0a2c7c1e1d180bc5eb"
+other = "{{.Point}}：钩子 {{.Name}}：host 的第一项必须是要执行的程序"
+
+["vm.hookScriptEmpty"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. guest is a key of hooks.yaml; do not translate it."
+hash = "sha1-a4b6a87aad1a1d8adbd173226cf99b8466a326f8"
+other = "{{.Point}}：钩子 {{.Name}}：guest 脚本为空"
+
+["vm.hookScriptTooLarge"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. Max is a size such as 64KiB."
+hash = "sha1-a1aae178365aafa10a2248be3a0e539cc42f5c44"
+other = "{{.Point}}：钩子 {{.Name}}：guest 脚本超过 {{.Max}}"
+
+["vm.hookSide"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. host and guest are keys of hooks.yaml; do not translate them."
+hash = "sha1-b4cdd7f79d352682e1f8e3fb4873453d6586f9c1"
+other = "{{.Point}}：钩子 {{.Name}} 必须且只能设置 host 和 guest 中的一个"
+
+["vm.hookTimeout"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. Min, Max and Got are durations such as 1s or 2h0m0s."
+hash = "sha1-5460002857be66fb641a671a295056d5f364de4b"
+other = "{{.Point}}：钩子 {{.Name}}：超时时间必须在 {{.Min}} 到 {{.Max}} 之间，设置的是 {{.Got}}"
+
+["vm.hookUnknownPoint"]
+description = "Point is the rejected hook point."
+hash = "sha1-eeafc6a073ffea10a3c8cd3018936f33f9f46120"
+other = "未知的钩子挂载点 {{.Point}}"
+
+["vm.invalidHooks"]
+hash = "sha1-3d7e97ef1a1a8c62c4a3240bfa8f23bca63e65e9"
+other = "钩子配置无效"
 
 ["vm.invalidName"]
 hash = "sha1-912a794fa3a877027f22a4714f74c42966a0155d"
@@ -946,6 +1075,11 @@ other = "正在下载基础镜像"
 description = "Boot stage of a virtual machine."
 hash = "sha1-ad04aebf2167920b424ee4e10fe92f811f2943d3"
 other = "正在配置虚拟机（首次启动）"
+
+["vm.stageRunningHooks"]
+description = "Boot stage of a virtual machine: the user's hooks (commands run at fixed moments of the boot) are running."
+hash = "sha1-de1f2c7397385fbd937b264520ff277793033384"
+other = "正在运行钩子"
 
 ["vm.stageStartingVM"]
 description = "Boot stage of a virtual machine."

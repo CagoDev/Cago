@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/CagoDev/cago/internal/agent"
+	"github.com/CagoDev/cago/internal/vm"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -77,6 +78,15 @@ const (
 //     exit 4 with status 4;
 //   - Ctrl-D (0x04) ends an interactive shell on a PTY whose input is
 //     still open;
+//   - hook commands, as the agent runs guest hooks (hooks.md §5): a
+//     command NAME='VALUE'... bash -lc 'exec bash -c "$1"' bash 'SCRIPT',
+//     quoted with vm.ShellQuote and with a value holding a space and a
+//     single quote, passes the values to the script as environment
+//     variables, prints what the script echoes and exits with the script's
+//     status (3, and 0 for set -e; true; exit 0); the file the script
+//     wrote to "$CAGO_HOOK_MESSAGE" is then printed and removed by
+//     cat 'FILE' 2>/dev/null; rm -f 'FILE', which prints nothing when run
+//     again;
 //   - Stop: Stop makes a running session end (by exit-signal or by the
 //     connection dropping), Wait return nil, Done close and open
 //     connections drop; DialGuest then fails; stopping again returns nil;
@@ -521,7 +531,56 @@ func (c contract) running(t *testing.T) {
 			t.Errorf("interactive shell after Ctrl-D: %v, want an exit status", o.err)
 		}
 	}
+
+	c.hookCommands(t, client)
 	checkRunning(t, m, "after the commands")
+}
+
+// hookCommands checks the two commands with which the agent runs a guest
+// hook and collects its message, built as the agent builds them. It runs
+// on the machine of the Running case rather than in a case of its own, so
+// that the end-to-end run does not boot another machine for it.
+func (c contract) hookCommands(t *testing.T, client *ssh.Client) {
+	t.Helper()
+	const message = "/tmp/cago-hook-message-contract"
+	var env strings.Builder
+	for _, v := range [][2]string{
+		{"CAGO_HOOK", "boot"},
+		{"CAGO_HOOK_NAME", "it's a hook"},
+		{"CAGO_HOOK_MESSAGE", message},
+	} {
+		env.WriteString(v[0] + "=" + vm.ShellQuote([]string{v[1]}) + " ")
+	}
+	// The login shell loads the profile and execs a non-login bash for the
+	// script: a login shell's exit runs ~/.bash_logout, whose clear_console
+	// fails without a terminal and, under set -e, turns any status into 1.
+	hookCommand := func(script string) string {
+		return env.String() + vm.ShellQuote([]string{"bash", "-lc", `exec bash -c "$1"`, "bash", script})
+	}
+
+	const script = "set -eu\n" +
+		"echo \"$CAGO_HOOK_NAME|$CAGO_HOOK\"\n" +
+		"echo \"VPN down\" > \"$CAGO_HOOK_MESSAGE\"\n" +
+		"exit 3\n"
+	hook := hookCommand(script)
+	if o, stdout, stderr := c.runCommand(t, client, hook); o != (outcome{status: 3}) || stdout != "it's a hook|boot\n" {
+		t.Errorf("%s: %+v, stdout %q, stderr %q; want status 3 and stdout %q", hook, o, stdout, stderr, "it's a hook|boot\n")
+	}
+	success := hookCommand("set -e\ntrue\nexit 0")
+	if o, stdout, stderr := c.runCommand(t, client, success); o != (outcome{}) {
+		t.Errorf("%s: %+v, stdout %q, stderr %q; want status 0", success, o, stdout, stderr)
+	}
+
+	quoted := vm.ShellQuote([]string{message})
+	read := "cat " + quoted + " 2>/dev/null; rm -f " + quoted
+	// rm -f ends both commands with status 0, whether the file is there or
+	// not.
+	if o, stdout, stderr := c.runCommand(t, client, read); o != (outcome{}) || stdout != "VPN down\n" {
+		t.Errorf("%s: %+v, stdout %q, stderr %q; want status 0 and the message %q", read, o, stdout, stderr, "VPN down\n")
+	}
+	if o, stdout, stderr := c.runCommand(t, client, read); o != (outcome{}) || stdout != "" {
+		t.Errorf("%s again: %+v, stdout %q, stderr %q; want status 0 and no output, the file being removed", read, o, stdout, stderr)
+	}
 }
 
 // checkClosedPort checks that a dial to an unused port fails in bounded

@@ -214,6 +214,39 @@ func TestCreateFailsOnACorruptImage(t *testing.T) {
 	})
 }
 
+func TestCreateMarksTheFirstBootPending(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		n := e.create("work")
+		if pending, err := e.store.FirstBootPending(n); err != nil || !pending {
+			t.Errorf("FirstBootPending after Create = %v, %v; want true, nil", pending, err)
+		}
+	})
+}
+
+func TestCreateRemovesTheVMIfTheFirstBootMarkerCannotBeWritten(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var e *env
+		n := name(t, "work")
+		// A directory in the way of the marker makes writing it fail.
+		e = newEnv(t, func(cfg *app.Config) {
+			cfg.CreateDisk = func(ctx context.Context, base, disk string, size vm.Size) error {
+				if err := e.createDisk(ctx, base, disk, size); err != nil {
+					return err
+				}
+				marker := e.store.VMPaths(n).FirstBootPending
+				return os.MkdirAll(filepath.Join(marker, "in-the-way"), 0o755)
+			}
+		})
+		if err := e.svc.Create(context.Background(), n, vm.DefaultSpec(), nil); err == nil {
+			t.Fatal("Create succeeded, want the error of writing the marker")
+		}
+		checkDeleted(t, e, n)
+	})
+}
+
 func TestCreateAcceptsANameThatIsNoHostName(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {

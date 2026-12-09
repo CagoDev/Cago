@@ -35,6 +35,11 @@ func NewJob() (*Job, error) {
 	return nil, fmt.Errorf("create job object: %w", errors.ErrUnsupported)
 }
 
+// NewBreakawayJob is not supported on this system.
+func NewBreakawayJob() (*Job, error) {
+	return nil, fmt.Errorf("create job object: %w", errors.ErrUnsupported)
+}
+
 // Assign is not supported on this system.
 func (j *Job) Assign(p *os.Process) error {
 	return fmt.Errorf("assign process to job: %w", errors.ErrUnsupported)

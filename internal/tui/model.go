@@ -131,6 +131,11 @@ var (
 		Description: "State column of the table while a virtual machine is being started; Stage is the boot stage in a few words, such as \"waiting for SSH\".",
 		Other:       "starting ({{.Stage}})",
 	}
+	msgStateStartingHook = &i18n.Message{
+		ID:          "tui.stateStartingHook",
+		Description: "State column of the table while a virtual machine is being started and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\". Short.",
+		Other:       "starting (hook {{.Hook}})",
+	}
 	msgStateStopping = &i18n.Message{
 		ID:          "tui.stateStopping",
 		Description: "State column of the table while a virtual machine is being stopped; short.",
@@ -243,6 +248,9 @@ type task struct {
 	// The fields below are only used by a Start, which runs as a job.
 	// stage is the last boot stage reported.
 	stage vm.Stage
+	// hook is the name of the hook that is running, reported with stage
+	// vm.StageRunningHooks; empty for the other stages.
+	hook string
 	// cancel cancels the Start; nil until it has started.
 	cancel context.CancelFunc
 	job    *job
@@ -260,10 +268,12 @@ type startStartedMsg struct {
 }
 
 // startProgressMsg reports that the Start of the virtual machine called
-// name has reached stage.
+// name has reached stage; hook is the name of the hook that is running, for
+// vm.StageRunningHooks, and empty otherwise.
 type startProgressMsg struct {
 	name  vm.Name
 	stage vm.Stage
+	hook  string
 }
 
 // opDoneMsg reports that op on the virtual machine called name has ended,
@@ -335,7 +345,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !ok || t.job == nil {
 			return m, nil
 		}
-		t.stage = msg.stage
+		t.stage, t.hook = msg.stage, msg.hook
 		m = m.setTask(msg.name, t)
 		return m, t.job.wait()
 	case opDoneMsg:

@@ -1,6 +1,7 @@
 // Package agent runs one virtual machine: it starts the machine, waits until
 // the guest is ready, serves the CLI and TUI over the agent protocol
-// (package api), mounts host directories on request and stops the machine.
+// (package api), mounts host directories on request, runs the hooks of the
+// virtual machine (hooks.md) and stops the machine.
 package agent
 
 import (

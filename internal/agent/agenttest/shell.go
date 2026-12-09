@@ -7,8 +7,9 @@ import (
 )
 
 // This file parses the shell syntax described in the documentation of
-// Machine. Redirections to files are parsed; runCommand accepts only
-// /dev/null and duplications of standard output and error.
+// Machine. Words keep their quoting so that the process can expand
+// parameters when it runs the command, with the variables of that moment,
+// and split only what was not quoted.
 
 // tokenKind is the kind of a token of a command line.
 type tokenKind int
@@ -21,10 +22,60 @@ const (
 
 type token struct {
 	kind tokenKind
-	text string // the word, or the operator
+	text string // the operator
+	word word   // the word of a wordToken
 	fd   int    // the redirected file descriptor
 	dup  int    // for >&N: N
 	line int    // line of the command line, from 1
+}
+
+// word is a word of a command line: the pieces it is made of, in order.
+type word struct {
+	parts []wordPart
+	raw   string // the word as written, for error messages
+}
+
+// wordPart is literal text or a parameter expansion. A quoted part comes
+// from quotes or a backslash escape: its text is not split into fields, and
+// it makes a field even when it is empty, as "" does.
+type wordPart struct {
+	text   string // the literal text, or the parameter's name
+	param  bool
+	quoted bool
+}
+
+// assignment returns the name and value of w if w is a variable assignment
+// NAME=VALUE: NAME is a valid name, written without quotes, followed by =.
+func (w word) assignment() (name string, value word, ok bool) {
+	if len(w.parts) == 0 || w.parts[0].param || w.parts[0].quoted {
+		return "", word{}, false
+	}
+	first := w.parts[0].text
+	eq := strings.IndexByte(first, '=')
+	if eq <= 0 || !isName(first[:eq]) {
+		return "", word{}, false
+	}
+	value.raw = w.raw[eq+1:]
+	if rest := first[eq+1:]; rest != "" {
+		value.parts = append(value.parts, wordPart{text: rest})
+	}
+	value.parts = append(value.parts, w.parts[1:]...)
+	return first[:eq], value, true
+}
+
+// isName reports whether s is a shell variable name: a letter or
+// underscore, then letters, digits and underscores.
+func isName(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if !isNameByte(s[i]) || (i == 0 && s[i] >= '0' && s[i] <= '9') {
+			return false
+		}
+	}
+	return s != ""
+}
+
+func isNameByte(c byte) bool {
+	return c == '_' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
 // syntaxError is an error in a command line, on line.
@@ -35,35 +86,79 @@ type syntaxError struct {
 
 func (e *syntaxError) Error() string { return e.msg }
 
+// scanParam reads the parameter expansion that starts with the $ at s[i]:
+// $NAME, $?, $#, $0 to $9, or any of these and ${N} (N of several digits)
+// in braces. It returns the parameter's name and the index of the
+// expansion's last byte, or an empty name if this $ is a literal
+// character, as before a blank or at the end. The other expansions
+// ($(...), $@, ${NAME:-...}, ...) stay literal or are refused.
+func scanParam(s string, i, line int) (name string, end int, err error) {
+	switch {
+	case i+1 == len(s):
+		return "", i, nil
+	case s[i+1] == '?' || s[i+1] == '#' || s[i+1] >= '0' && s[i+1] <= '9':
+		return s[i+1 : i+2], i + 1, nil
+	case s[i+1] == '{':
+		close := strings.IndexByte(s[i+2:], '}')
+		if close >= 0 {
+			name = s[i+2 : i+2+close]
+		}
+		if close < 0 || (!isName(name) && !isDigits(name) && name != "?" && name != "#") {
+			expr := s[i:]
+			if close >= 0 {
+				expr = s[i : i+3+close]
+			}
+			return "", i, &syntaxError{line, fmt.Sprintf(
+				"unsupported syntax `%s' (the stand-in expands only $NAME, ${NAME}, $?, $# and positional parameters)", expr)}
+		}
+		return name, i + 2 + close, nil
+	case isNameByte(s[i+1]) && !(s[i+1] >= '0' && s[i+1] <= '9'):
+		j := i + 1
+		for j < len(s) && isNameByte(s[j]) {
+			j++
+		}
+		return s[i+1 : j], j - 1, nil
+	}
+	return "", i, nil
+}
+
 // tokenize splits a command line into tokens.
 func tokenize(s string) ([]token, error) {
 	var (
-		tokens   []token
-		word     strings.Builder
-		inWord   bool // word has started, possibly with an empty quoted part
-		quoted   bool // word contains quoting
-		line     = 1
-		wordLine int
+		tokens    []token
+		parts     []wordPart
+		bare      strings.Builder // unquoted characters not yet in parts
+		inWord    bool            // word has started, possibly with an empty quoted part
+		line      = 1
+		wordLine  int
+		wordStart int
 	)
-	startWord := func() {
+	startWord := func(i int) {
 		if !inWord {
-			inWord, wordLine = true, line
+			inWord, wordLine, wordStart = true, line, i
 		}
 	}
-	endWord := func() {
-		if inWord {
-			tokens = append(tokens, token{kind: wordToken, text: word.String(), line: wordLine})
+	flush := func() {
+		if bare.Len() > 0 {
+			parts = append(parts, wordPart{text: bare.String()})
+			bare.Reset()
 		}
-		word.Reset()
-		inWord, quoted = false, false
+	}
+	endWord := func(i int) {
+		if inWord {
+			flush()
+			tokens = append(tokens, token{kind: wordToken, word: word{parts: parts, raw: s[wordStart:i]}, line: wordLine})
+		}
+		parts, inWord = nil, false
+		bare.Reset()
 	}
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch {
 		case c == ' ' || c == '\t':
-			endWord()
+			endWord(i)
 		case c == '\n':
-			endWord()
+			endWord(i)
 			tokens = append(tokens, token{kind: operatorToken, text: "\n", line: line})
 			line++
 		case c == '#' && !inWord:
@@ -72,19 +167,36 @@ func tokenize(s string) ([]token, error) {
 			}
 			i--
 		case c == '\'':
-			startWord()
+			startWord(i)
 			end := strings.IndexByte(s[i+1:], '\'')
 			if end < 0 {
 				return nil, &syntaxError{wordLine, "unexpected EOF while looking for matching `''"}
 			}
-			word.WriteString(s[i+1 : i+1+end])
+			flush()
+			parts = append(parts, wordPart{text: s[i+1 : i+1+end], quoted: true})
 			line += strings.Count(s[i+1:i+1+end], "\n")
 			i += end + 1
-			quoted = true
 		case c == '"':
-			startWord()
+			startWord(i)
+			flush()
+			var lit strings.Builder
 			i++
 			for ; i < len(s) && s[i] != '"'; i++ {
+				if s[i] == '$' {
+					name, end, err := scanParam(s, i, line)
+					if err != nil {
+						return nil, err
+					}
+					if name != "" {
+						if lit.Len() > 0 {
+							parts = append(parts, wordPart{text: lit.String(), quoted: true})
+							lit.Reset()
+						}
+						parts = append(parts, wordPart{text: name, param: true, quoted: true})
+						i = end
+						continue
+					}
+				}
 				if s[i] == '\\' && i+1 < len(s) && strings.IndexByte("\"\\$`\n", s[i+1]) >= 0 {
 					i++
 					if s[i] == '\n' {
@@ -95,31 +207,45 @@ func tokenize(s string) ([]token, error) {
 				if s[i] == '\n' {
 					line++
 				}
-				word.WriteByte(s[i])
+				lit.WriteByte(s[i])
 			}
 			if i == len(s) {
 				return nil, &syntaxError{wordLine, "unexpected EOF while looking for matching `\"'"}
 			}
-			quoted = true
+			// Always added, so that "" and "$UNSET" make an empty field.
+			parts = append(parts, wordPart{text: lit.String(), quoted: true})
 		case c == '\\':
 			if i+1 < len(s) {
 				i++
 				if s[i] == '\n' {
 					line++
 				} else {
-					startWord()
-					word.WriteByte(s[i])
-					quoted = true
+					startWord(i - 1)
+					flush()
+					parts = append(parts, wordPart{text: s[i : i+1], quoted: true})
 				}
 			}
+		case c == '$':
+			startWord(i)
+			name, end, err := scanParam(s, i, line)
+			if err != nil {
+				return nil, err
+			}
+			if name == "" {
+				bare.WriteByte(c)
+				continue
+			}
+			flush()
+			parts = append(parts, wordPart{text: name, param: true})
+			i = end
 		case c == '>':
 			fd := 1
-			if inWord && !quoted && isDigits(word.String()) {
-				fd, _ = strconv.Atoi(word.String())
-				word.Reset()
+			if inWord && len(parts) == 0 && isDigits(bare.String()) {
+				fd, _ = strconv.Atoi(bare.String())
+				bare.Reset()
 				inWord = false
 			}
-			endWord()
+			endWord(i)
 			tok := token{kind: redirectToken, text: ">", fd: fd, line: line}
 			switch {
 			case i+1 < len(s) && s[i+1] == '>':
@@ -139,7 +265,7 @@ func tokenize(s string) ([]token, error) {
 			}
 			tokens = append(tokens, tok)
 		case strings.IndexByte(";&|()<", c) >= 0:
-			endWord()
+			endWord(i)
 			op := string(c)
 			if (c == '&' || c == '|') && i+1 < len(s) && s[i+1] == c {
 				op += string(c)
@@ -147,11 +273,11 @@ func tokenize(s string) ([]token, error) {
 			}
 			tokens = append(tokens, token{kind: operatorToken, text: op, line: line})
 		default:
-			startWord()
-			word.WriteByte(c)
+			startWord(i)
+			bare.WriteByte(c)
 		}
 	}
-	endWord()
+	endWord(len(s))
 	return tokens, nil
 }
 
@@ -167,19 +293,27 @@ func isDigits(s string) bool {
 	return true
 }
 
-// simpleCommand is a command with its arguments and redirections.
+// simpleCommand is a command with its variable assignments, words and
+// redirections.
 type simpleCommand struct {
-	argv      []string
+	assigns   []assignment // NAME=VALUE words before the command name
+	words     []word       // the command name and its arguments
 	redirects []redirect
 	line      int // line of the command line it starts on
 }
 
-// redirect sends file descriptor fd to path, or for a duplication (>&N) to
-// where file descriptor dup goes.
+// assignment is a NAME=VALUE word.
+type assignment struct {
+	name  string
+	value word
+}
+
+// redirect sends file descriptor fd to the file target, or for a
+// duplication (>&N) to where file descriptor dup goes.
 type redirect struct {
 	fd     int
 	append bool
-	path   string
+	target word
 	dup    int
 	isDup  bool
 }
@@ -202,7 +336,7 @@ func parse(s string) ([]andOrList, error) {
 		list  andOrList
 		cmd   simpleCommand
 	)
-	empty := func() bool { return len(cmd.argv) == 0 && len(cmd.redirects) == 0 }
+	empty := func() bool { return len(cmd.assigns) == 0 && len(cmd.words) == 0 && len(cmd.redirects) == 0 }
 	start := func(line int) {
 		if empty() {
 			cmd.line = line
@@ -213,7 +347,11 @@ func parse(s string) ([]andOrList, error) {
 		switch tok.kind {
 		case wordToken:
 			start(tok.line)
-			cmd.argv = append(cmd.argv, tok.text)
+			if name, value, ok := tok.word.assignment(); ok && len(cmd.words) == 0 {
+				cmd.assigns = append(cmd.assigns, assignment{name: name, value: value})
+				continue
+			}
+			cmd.words = append(cmd.words, tok.word)
 		case redirectToken:
 			start(tok.line)
 			if tok.text == ">&" {
@@ -224,7 +362,7 @@ func parse(s string) ([]andOrList, error) {
 				return nil, &syntaxError{tok.line, "syntax error near unexpected token `newline'"}
 			}
 			i++
-			cmd.redirects = append(cmd.redirects, redirect{fd: tok.fd, append: tok.text == ">>", path: tokens[i].text})
+			cmd.redirects = append(cmd.redirects, redirect{fd: tok.fd, append: tok.text == ">>", target: tokens[i].word})
 		case operatorToken:
 			switch tok.text {
 			case ";", "\n":

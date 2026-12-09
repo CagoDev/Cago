@@ -19,6 +19,7 @@ var (
 	msgStartingVM       = &i18n.Message{ID: "vm.stageStartingVM", Description: "Boot stage of a virtual machine.", Other: "Starting the virtual machine"}
 	msgWaitingForSSH    = &i18n.Message{ID: "vm.stageWaitingForSSH", Description: "Boot stage of a virtual machine.", Other: "Waiting for the virtual machine to boot"}
 	msgProvisioning     = &i18n.Message{ID: "vm.stageProvisioning", Description: "Boot stage of a virtual machine.", Other: "Setting up the virtual machine (first boot)"}
+	msgRunningHooks     = &i18n.Message{ID: "vm.stageRunningHooks", Description: "Boot stage of a virtual machine: the user's hooks (commands run at fixed moments of the boot) are running.", Other: "Running hooks"}
 )
 
 // Text describes s for the user, in the language of loc. An invalid state
@@ -40,6 +41,7 @@ func (st Stage) Text(loc *l10n.Localizer) string {
 		StageStartingVM:       msgStartingVM,
 		StageWaitingForSSH:    msgWaitingForSSH,
 		StageProvisioning:     msgProvisioning,
+		StageRunningHooks:     msgRunningHooks,
 	}[st]
 	if m == nil {
 		return st.String()

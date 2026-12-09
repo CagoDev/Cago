@@ -68,6 +68,11 @@ Cago itself fails, or 128+N if the command was ended by signal N.`,
 		Description: "A step of starting the virtual machine Name, shown on standard error while it boots. Stage is the step, such as \"Waiting for the virtual machine to boot\".",
 		Other:       "starting {{.Name}}: {{.Stage}}",
 	}
+	msgProgressHook = &i18n.Message{
+		ID:          "cli.progressHook",
+		Description: "Shown on standard error while the virtual machine Name boots and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\".",
+		Other:       "starting {{.Name}}: running hook {{.Hook}}",
+	}
 	msgNoSuchVM = &i18n.Message{
 		ID:          "cli.noSuchVM",
 		Description: "Error: there is no virtual machine called Name.",
@@ -143,6 +148,16 @@ func run(ctx context.Context, env Env, s sessions) int {
 	return 0
 }
 
+// progressText describes p, a step of starting the virtual machine name, for
+// the user. A running hook is named in a sentence of its own, so that the
+// translators see the whole sentence rather than a stage and a name joined.
+func progressText(loc *l10n.Localizer, name string, p vm.Progress) string {
+	if p.Stage == vm.StageRunningHooks && p.Hook != "" {
+		return loc.Text(msgProgressHook, l10n.Data{"Name": name, "Hook": p.Hook})
+	}
+	return loc.Text(msgProgress, l10n.Data{"Name": name, "Stage": p.Stage.Text(loc)})
+}
+
 // session runs the session of cmd, an enterVM or execInVM command, and
 // returns the exit code of the process.
 func session(ctx context.Context, env Env, s sessions, cmd command) int {
@@ -156,7 +171,7 @@ func session(ctx context.Context, env Env, s sessions, cmd command) int {
 		Stdout:  env.Stdout,
 		Stderr:  env.Stderr,
 		Progress: func(p vm.Progress) {
-			env.report(env.Localizer.Text(msgProgress, l10n.Data{"Name": cmd.name.String(), "Stage": p.Stage.Text(env.Localizer)}))
+			env.report(progressText(env.Localizer, cmd.name.String(), p))
 		},
 	}
 	if env.interactive() {

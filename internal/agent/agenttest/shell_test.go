@@ -30,7 +30,7 @@ func TestExecCommands(t *testing.T) {
 		want    result
 	}{
 		{name: "echo", command: `echo hello 'big  world' "it's" it\'s`, want: result{stdout: "hello big  world it's it's\n"}},
-		{name: "echo quoting", command: `echo '' "a\"b\\c\$d\e" 'x'\''y' $HOME`, want: result{stdout: ` a"b\c$d\e x'y $HOME` + "\n"}},
+		{name: "echo quoting", command: `echo '' "a\"b\\c\$d\e" 'x'\''y' $HOME`, want: result{stdout: ` a"b\c$d\e x'y /home/cago` + "\n"}},
 		{name: "lists", command: "false && echo 1; true || echo 2; false || echo 3; true && echo 4; false", want: result{stdout: "3\n4\n", status: 1}},
 		{name: "and-or chain", command: "false && echo 1 || echo 2 && echo 3", want: result{stdout: "2\n3\n"}},
 		{name: "exit stops the script", command: "echo a; exit 7; echo b", want: result{stdout: "a\n", status: 7}},
@@ -46,7 +46,7 @@ func TestExecCommands(t *testing.T) {
 		{name: "unterminated quote", command: "echo 'a", want: result{stderr: "bash: -c: line 1: unexpected EOF while looking for matching `''\n", status: 2}},
 		{name: "dangling operator", command: "true &&", want: result{stderr: "bash: -c: line 1: syntax error: unexpected end of file\n", status: 2}},
 		{name: "leading semicolon", command: "; true", want: result{stderr: "bash: -c: line 1: syntax error near unexpected token `;'\n", status: 2}},
-		{name: "stderr to /dev/null", command: "frobnicate 2>/dev/null; echo $?", want: result{stdout: "$?\n"}},
+		{name: "stderr to /dev/null", command: "frobnicate 2>/dev/null; echo $?", want: result{stdout: "127\n"}},
 		{name: "stdout to /dev/null", command: "echo hidden >/dev/null; echo shown 1> /dev/null; echo last", want: result{stdout: "last\n"}},
 		{name: "newlines and comments", command: "echo a # comment\n\necho b\n", want: result{stdout: "a\nb\n"}},
 	} {
@@ -111,7 +111,7 @@ func TestNestedShells(t *testing.T) {
 		command string
 		want    result
 	}{
-		{"bash -c 'cd /tmp; exit 3'; echo $? ; pwd", result{stdout: "$?\n/home/cago\n"}},
+		{"bash -c 'cd /tmp; exit 3'; echo $? ; pwd", result{stdout: "3\n/home/cago\n"}},
 		{"bash -lc 'exit 3'", result{status: 3}},
 		{"sh -c 'echo in sh'", result{stdout: "in sh\n"}},
 		{"exec echo replaced; echo unreachable", result{stdout: "replaced\n"}},

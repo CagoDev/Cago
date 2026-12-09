@@ -47,6 +47,7 @@ func TestPathsFollowTheDataDirectoryLayout(t *testing.T) {
 	j := filepath.Join
 
 	dirs := map[string][2]string{
+		"Home":       {s.Home(), home},
 		"ImagesDir":  {s.ImagesDir(), j(home, "images")},
 		"RuntimeDir": {s.RuntimeDir(), j(home, "runtime")},
 		"SSHDir":     {s.SSHDir(), j(home, "ssh")},
@@ -59,15 +60,17 @@ func TestPathsFollowTheDataDirectoryLayout(t *testing.T) {
 	}
 
 	want := store.VMPaths{
-		ConfigDir:  j(home, "vms", "work"),
-		Config:     j(home, "vms", "work", "vm.yaml"),
-		DataDir:    j(home, "data", "work"),
-		Disk:       j(home, "data", "work", "disk.qcow2"),
-		CIData:     j(home, "data", "work", "cidata.iso"),
-		State:      j(home, "data", "work", "state.json"),
-		KnownHosts: j(home, "data", "work", "known_hosts"),
-		Logs:       j(home, "data", "work", "logs"),
-		Lock:       j(home, "run", "work.lock"),
+		ConfigDir:        j(home, "vms", "work"),
+		Config:           j(home, "vms", "work", "vm.yaml"),
+		Hooks:            j(home, "vms", "work", "hooks.yaml"),
+		DataDir:          j(home, "data", "work"),
+		Disk:             j(home, "data", "work", "disk.qcow2"),
+		CIData:           j(home, "data", "work", "cidata.iso"),
+		State:            j(home, "data", "work", "state.json"),
+		KnownHosts:       j(home, "data", "work", "known_hosts"),
+		FirstBootPending: j(home, "data", "work", "first-boot-pending"),
+		Logs:             j(home, "data", "work", "logs"),
+		Lock:             j(home, "run", "work.lock"),
 	}
 	if got := s.VMPaths(mustName(t, "work")); got != want {
 		t.Errorf("VMPaths(work) = %+v, want %+v", got, want)

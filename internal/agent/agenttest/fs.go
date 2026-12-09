@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"maps"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -197,12 +198,30 @@ func readRemote(c *sftp.Client, p string) ([]byte, error) {
 // create creates or truncates the file p for User and returns a writer that
 // appends to it.
 func (f *guestFS) create(p string) (io.WriteCloser, error) {
+	return f.open(p, true)
+}
+
+// open opens the file p for User to append to it, as > (truncate) and >>
+// do, creating it if it does not exist.
+func (f *guestFS) open(p string, truncate bool) (io.WriteCloser, error) {
 	f.mu.Lock()
 	if mp, rel := f.mountOf(p); mp != nil {
 		f.mu.Unlock()
-		file, err := mp.client.Create(rel)
+		flags := os.O_WRONLY | os.O_CREATE | os.O_APPEND
+		if truncate {
+			flags = os.O_WRONLY | os.O_CREATE | os.O_TRUNC
+		}
+		file, err := mp.client.OpenFile(rel, flags)
 		if err != nil {
 			return nil, sftpError(err)
+		}
+		if !truncate {
+			// Servers need not honour the append flag; writing from the
+			// end does the same.
+			if _, err := file.Seek(0, io.SeekEnd); err != nil {
+				file.Close()
+				return nil, sftpError(err)
+			}
 		}
 		return file, nil
 	}
@@ -211,8 +230,11 @@ func (f *guestFS) create(p string) (io.WriteCloser, error) {
 	switch {
 	case err == nil && n.dir:
 		return nil, errIsDir
-	case err == nil:
+	case err == nil && n.owner != User:
+		return nil, errPerm
+	case err == nil && truncate:
 		n.data = nil
+	case err == nil:
 	case err != errNotExist:
 		return nil, err
 	default:
@@ -227,6 +249,40 @@ func (f *guestFS) create(p string) (io.WriteCloser, error) {
 		f.nodes[p] = n
 	}
 	return &fileWriter{fs: f, n: n}, nil
+}
+
+// remove removes the file p for User, who may remove files from its own
+// directories and its own files from /tmp, which is sticky.
+func (f *guestFS) remove(p string) error {
+	f.mu.Lock()
+	if mp, rel := f.mountOf(p); mp != nil {
+		f.mu.Unlock()
+		fi, err := mp.client.Stat(rel)
+		switch {
+		case err != nil:
+			return sftpError(err)
+		case fi.IsDir():
+			return errIsDir
+		}
+		if err := mp.client.Remove(rel); err != nil {
+			return sftpError(err)
+		}
+		return nil
+	}
+	defer f.mu.Unlock()
+	n, err := f.stat(p)
+	switch {
+	case err != nil:
+		return err
+	case n.dir:
+		return errIsDir
+	}
+	dir := path.Dir(p)
+	if f.nodes[dir].owner != User && !(dir == "/tmp" && n.owner == User) {
+		return errPerm
+	}
+	delete(f.nodes, p)
+	return nil
 }
 
 // fileWriter appends to a file of a guestFS.
@@ -375,6 +431,21 @@ func (f *guestFS) waitMounted(ctx context.Context, p string) bool {
 			return false
 		}
 	}
+}
+
+// files returns the sorted paths of the regular files directly in the
+// directory dir, an absolute clean path, of the in-memory tree.
+func (f *guestFS) files(dir string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var files []string
+	for p, n := range f.nodes {
+		if !n.dir && p != dir && path.Dir(p) == dir {
+			files = append(files, p)
+		}
+	}
+	slices.Sort(files)
+	return files
 }
 
 // mounted returns the mount points, sorted.

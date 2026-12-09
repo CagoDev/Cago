@@ -11,10 +11,10 @@ import (
 	"github.com/goccy/go-yaml/parser"
 )
 
-// formatVersion is the format version of the configuration files (config.yaml
-// and vm.yaml) that this build reads and writes. Every configuration file
-// carries it in its version field (architecture §4.8.2). state.json has a
-// version of its own, stateVersion.
+// formatVersion is the format version of the configuration files
+// (config.yaml, vm.yaml and hooks.yaml) that this build reads and writes.
+// Every configuration file carries it in its version field (architecture
+// §4.8.2). state.json has a version of its own, stateVersion.
 const formatVersion = 1
 
 // ErrUnsupportedVersion is returned (wrapped) when a file has a format

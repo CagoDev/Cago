@@ -65,6 +65,12 @@ func TestLifecycle(t *testing.T) {
 		t.Helper()
 		return e.cago(t, work, stdin, timeout, append([]string{"-d", name.String(), "--"}, argv...)...)
 	}
+	// Hooks at every point that runs on a start or a stop (hooks.md): the
+	// guest hooks append to files in the guest's home, which lives on the
+	// disk and so survives the restart; the host hooks append their point
+	// and variables to a file in the data directory.
+	writeHooks(t, e.store.VMPaths(name).Hooks, lifecycleHooks)
+	hostRecord := filepath.Join(e.store.VMPaths(name).DataDir, hostHookRecord)
 
 	// The first command starts the virtual machine and runs in the guest
 	// path of the current directory, which is mounted.
@@ -120,8 +126,17 @@ func TestLifecycle(t *testing.T) {
 			t.Errorf("agent PID %d after the commands, want %d from the first command", got.PID, first.PID)
 		}
 	})
+	t.Run("HooksOfTheFirstBoot", func(t *testing.T) {
+		if r := inVM(t, "", commandTimeout, "cat", "/home/cago/first-boot-runs", "/home/cago/boot-runs"); r.code != 0 || r.stdout != "first-boot 1\nboot 1\n" {
+			t.Errorf("guest hook records: exit %d, stdout %q; want exit 0 and %q", r.code, r.stdout, "first-boot 1\nboot 1\n")
+		}
+		checkHostRecord(t, hostRecord, "pre-start 1")
+	})
 
 	stop(t, e, name, first.PID)
+	t.Run("PostStopHook", func(t *testing.T) {
+		checkHostRecord(t, hostRecord, "pre-start 1", "post-stop 1 requested")
+	})
 
 	// The new disk size is applied by the agent at the next start; the
 	// guest grows its root file system at boot. A root file system larger
@@ -144,7 +159,24 @@ func TestLifecycle(t *testing.T) {
 	if second.PID == first.PID {
 		t.Errorf("agent PID %d after a restart, the same as before the stop", second.PID)
 	}
+	t.Run("FirstBootHookRanOnlyOnce", func(t *testing.T) {
+		want := "first-boot 1\nboot 1\nboot 0\n"
+		if r := inVM(t, "", commandTimeout, "cat", "/home/cago/first-boot-runs", "/home/cago/boot-runs"); r.code != 0 || r.stdout != want {
+			t.Errorf("guest hook records after the restart: exit %d, stdout %q; want exit 0 and %q", r.code, r.stdout, want)
+		}
+	})
 	stop(t, e, name, second.PID)
+	t.Run("PreStartHookStopsTheStart", func(t *testing.T) {
+		writeHooks(t, e.store.VMPaths(name).Hooks, blockingHooks)
+		r := inVM(t, "", bootTimeout, "true")
+		if r.code != 125 || !strings.Contains(r.stderr, "hook check (pre-start) blocked the start: blocked by the e2e test") {
+			t.Errorf("exit %d, stderr %q; want exit 125 and the reason of the hook", r.code, r.stderr)
+		}
+		// The start ends without QEMU; the agent exits on its own.
+		if left := e.waitForNoLeftovers(); len(left) > 0 {
+			t.Errorf("processes left after the blocked start: %v", left)
+		}
+	})
 	sizeCtx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 	defer cancel()
 	if size, err := qemu.DiskSize(sizeCtx, e.qemuDir, e.store.VMPaths(name).Disk); err != nil || size != grown.Disk {
