@@ -433,6 +433,21 @@ func (f *guestFS) waitMounted(ctx context.Context, p string) bool {
 	}
 }
 
+// files returns the sorted paths of the regular files directly in the
+// directory dir, an absolute clean path, of the in-memory tree.
+func (f *guestFS) files(dir string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var files []string
+	for p, n := range f.nodes {
+		if !n.dir && p != dir && path.Dir(p) == dir {
+			files = append(files, p)
+		}
+	}
+	slices.Sort(files)
+	return files
+}
+
 // mounted returns the mount points, sorted.
 func (f *guestFS) mounted() []string {
 	f.mu.Lock()
