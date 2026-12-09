@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"path"
 	"slices"
 	"strconv"
@@ -33,6 +34,10 @@ type process struct {
 
 	top     bool // the process is the session's program, not a child shell
 	execing bool // the exec builtin is replacing the process
+
+	vars    variables
+	errexit bool // set -e
+	nounset bool // set -u
 }
 
 // signalError is the cancellation cause of a program killed by a signal.
@@ -80,6 +85,11 @@ func (p *process) runScript(script string) (status int, ended bool) {
 			if ended || p.ctx.Err() != nil {
 				return p.status, true
 			}
+			// Under set -e, a failure ends the shell unless && or || tests
+			// it: only the last command of a list is not tested.
+			if p.errexit && p.status != 0 && i == len(list.commands)-1 {
+				return p.status, true
+			}
 		}
 	}
 	return p.status, false
@@ -96,10 +106,30 @@ func (p *process) errorf(format string, args ...any) {
 }
 
 // runCommand runs one simple command and reports its status and whether it
-// ended the shell (exit, or exec).
+// ended the shell (exit, exec, or an unset variable under set -u). As in
+// bash, the words are expanded first, then the redirections are made in
+// order (an error message goes where standard error points at that
+// moment), then the assignments: alone on the line they set shell
+// variables, in front of a command they are environment variables of that
+// command only.
 func (p *process) runCommand(cmd simpleCommand) (int, bool) {
+	var argv []string
+	for _, w := range cmd.words {
+		fields, err := p.fields(w)
+		if err != nil {
+			return p.expansionFailed(err)
+		}
+		argv = append(argv, fields...)
+	}
+
 	stdout, stderr := p.stdout, p.stderr
-	defer func() { p.stdout, p.stderr = stdout, stderr }()
+	var files []io.Closer
+	defer func() {
+		p.stdout, p.stderr = stdout, stderr
+		for _, f := range files {
+			f.Close()
+		}
+	}()
 	for _, r := range cmd.redirects {
 		var w io.Writer
 		switch {
@@ -108,13 +138,32 @@ func (p *process) runCommand(cmd simpleCommand) (int, bool) {
 		case r.isDup && r.dup == 2:
 			w = p.stderr
 		case r.isDup:
-			fmt.Fprintf(stderr, "bash: line %d: %d: Bad file descriptor\n", p.line, r.dup)
+			p.errorf("%d: Bad file descriptor", r.dup)
 			return 1, false
-		case r.path == "/dev/null":
-			w = io.Discard
 		default:
-			fmt.Fprintf(stderr, "bash: line %d: %s: the stand-in redirects only to /dev/null\n", p.line, r.path)
-			return 1, false
+			fields, err := p.fields(r.target)
+			if err != nil {
+				return p.expansionFailed(err)
+			}
+			if len(fields) != 1 {
+				p.errorf("%s: ambiguous redirect", r.target.raw)
+				return 1, false
+			}
+			if fields[0] == "/dev/null" {
+				w = io.Discard
+				break
+			}
+			var f io.WriteCloser
+			err = errNotExist // an empty name is no file, not the working directory
+			if fields[0] != "" {
+				f, err = p.m.fs.open(p.abs(fields[0]), !r.append)
+			}
+			if err != nil {
+				p.errorf("%s: %v", fields[0], err)
+				return 1, false
+			}
+			files = append(files, f)
+			w = f
 		}
 		switch r.fd {
 		case 1:
@@ -122,14 +171,44 @@ func (p *process) runCommand(cmd simpleCommand) (int, bool) {
 		case 2:
 			p.stderr = w
 		default:
-			fmt.Fprintf(stderr, "bash: line %d: %d: Bad file descriptor\n", p.line, r.fd)
+			p.errorf("%d: Bad file descriptor", r.fd)
 			return 1, false
 		}
 	}
-	if len(cmd.argv) == 0 {
+
+	if len(argv) == 0 {
+		for _, a := range cmd.assigns {
+			value, err := p.text(a.value)
+			if err != nil {
+				return p.expansionFailed(err)
+			}
+			p.vars.values[a.name] = value
+		}
 		return 0, false
 	}
-	return p.exec(cmd.argv)
+	if len(cmd.assigns) > 0 {
+		saved := p.vars.clone()
+		defer func() { p.vars = saved }()
+	}
+	for _, a := range cmd.assigns {
+		value, err := p.text(a.value)
+		if err != nil {
+			return p.expansionFailed(err)
+		}
+		p.vars.values[a.name], p.vars.exported[a.name] = value, true
+	}
+	return p.exec(argv)
+}
+
+// expansionFailed reports an error of expansion: an unset variable under
+// set -u, which ends a shell that is not interactive with status 127, as
+// bash 5.2 does (an interactive shell goes on with status 1).
+func (p *process) expansionFailed(err error) (int, bool) {
+	p.errorf("%v", err)
+	if p.source == fromTerminal {
+		return 1, false
+	}
+	return 127, true
 }
 
 // exec runs argv and reports its status and whether it ended the shell.
@@ -187,6 +266,12 @@ func (p *process) exec(argv []string) (int, bool) {
 		return p.mountpoint(argv[1:]), false
 	case "timeout":
 		return p.timeout(argv[1:]), false
+	case "set":
+		return p.set(argv[1:]), false
+	case "rm":
+		return p.rm(argv[1:]), false
+	case "sleep":
+		return p.sleep(argv[1:]), false
 	}
 	p.errorf("%s: command not found", argv[0])
 	return 127, false
@@ -271,9 +356,49 @@ func (p *process) tee(args []string) int {
 	return status
 }
 
+// rm removes files: rm [-f] [--] FILE.... As GNU rm does, -f ignores
+// missing files and an empty list, and a directory is not removed.
+func (p *process) rm(args []string) int {
+	force := false
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") && args[0] != "-" {
+		if args[0] == "--" {
+			args = args[1:]
+			break
+		}
+		if strings.Trim(args[0][1:], "f") != "" {
+			fmt.Fprintln(p.stderr, "rm: the stand-in supports only rm [-f] [--] FILE...")
+			return 1
+		}
+		force = true
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		if force {
+			return 0
+		}
+		fmt.Fprintln(p.stderr, "rm: missing operand\nTry 'rm --help' for more information.")
+		return 1
+	}
+	status := 0
+	for _, name := range args {
+		err := error(errNotExist) // an empty name is no file, not the working directory
+		if name != "" {
+			err = p.m.fs.remove(p.abs(name))
+		}
+		if err == nil || (force && (err == errNotExist || err == errNotDir)) {
+			continue
+		}
+		fmt.Fprintf(p.stderr, "rm: cannot remove '%s': %v\n", name, err)
+		status = 1
+	}
+	return status
+}
+
 // shell runs bash or sh: NAME [-l] -c SCRIPT [ARG0 [ARG...]]. The script
-// runs in a new shell that starts in the working directory; positional
-// arguments are accepted and ignored, since there is no expansion.
+// runs in a new shell that starts in the working directory with the
+// exported variables as its environment, all of them exported again, and
+// with options off; positional arguments are accepted and ignored, since
+// $1... are not expanded.
 func (p *process) shell(argv []string) int {
 	name, args := argv[0], argv[1:]
 	command, login := false, false
@@ -293,7 +418,7 @@ func (p *process) shell(argv []string) int {
 	}
 	sub := &process{
 		m: p.m, sess: p.sess, ctx: p.ctx, stdin: p.stdin, stdout: p.stdout, stderr: p.stderr,
-		dir: p.dir, pty: p.pty, top: p.top && p.execing,
+		dir: p.dir, pty: p.pty, top: p.top && p.execing, vars: p.vars.environment(),
 	}
 	switch {
 	case !command && len(args) == 0:
@@ -339,6 +464,60 @@ func (p *process) cloudInit(args []string) int {
 	}
 	fmt.Fprintln(p.stdout, "\nstatus: done")
 	return 0
+}
+
+// sleep waits for the sum of its arguments, each a number of seconds with
+// an optional suffix s, m, h or d as in GNU sleep, or until the program is
+// stopped. As GNU sleep does, it accepts inf and infinity, rejects
+// negative intervals and checks every argument before it waits; a sum too
+// long for a time.Duration waits as long as infinity, that is until the
+// program is stopped. It uses a timer, so that a test's fake clock drives
+// it.
+func (p *process) sleep(args []string) int {
+	if len(args) == 0 {
+		fmt.Fprintln(p.stderr, "sleep: missing operand\nTry 'sleep --help' for more information.")
+		return 1
+	}
+	var (
+		total   time.Duration
+		forever bool // the sum is infinite, or too long to tell apart
+	)
+	for _, a := range args {
+		unit, number := time.Second, a
+		if n := len(a); n > 0 {
+			if u, ok := map[byte]time.Duration{'s': time.Second, 'm': time.Minute, 'h': time.Hour, 'd': 24 * time.Hour}[a[n-1]]; ok {
+				unit, number = u, a[:n-1]
+			}
+		}
+		// ParseFloat accepts inf and infinity in any case, as strtod does;
+		// a value out of range is ±Inf with an error, which GNU sleep
+		// takes as that value too.
+		n, err := strconv.ParseFloat(number, 64)
+		if errors.Is(err, strconv.ErrRange) {
+			err = nil
+		}
+		if err != nil || !(n >= 0) {
+			fmt.Fprintf(p.stderr, "sleep: invalid time interval '%s'\nTry 'sleep --help' for more information.\n", a)
+			return 1
+		}
+		if forever || n >= float64(math.MaxInt64-total)/float64(unit) {
+			forever = true
+			continue
+		}
+		total += time.Duration(n * float64(unit))
+	}
+	var expired <-chan time.Time
+	if !forever {
+		timer := time.NewTimer(total)
+		defer timer.Stop()
+		expired = timer.C
+	}
+	select {
+	case <-expired:
+		return 0
+	case <-p.ctx.Done():
+		return 1
+	}
 }
 
 // readCommands runs the command lines it reads from standard input until
