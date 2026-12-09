@@ -39,10 +39,13 @@ const (
 	// launched again, however long it takes to serve.
 	relaunchInterval = 2 * time.Second
 	maxLaunches      = 3
-	// exitTimeout bounds the wait for an agent to go away: for the virtual
-	// machine to shut down (the agent allows a minute for that) and for the
-	// agent to exit and release its lock.
-	exitTimeout = 90 * time.Second
+	// exitTimeout bounds the wait for an agent to go away: for its stop to
+	// complete and for the agent to exit and release its lock. A stop takes
+	// the agent at most 95 seconds (hooks.md §8): 15 for the pre-stop hooks,
+	// 60 for the virtual machine to shut down (the default StopTimeout), 15
+	// for the post-stop hooks and 5 to shut down its api server. Two
+	// minutes leave a margin for the agent to exit.
+	exitTimeout = 2 * time.Minute
 )
 
 // client returns an api client for the agent of the virtual machine called
@@ -121,9 +124,9 @@ func sleep(ctx context.Context, d time.Duration) error {
 // is starting, Start waits for that start. Clients that start it at the
 // same time launch one agent between them. An agent that is on its way
 // out, after a stop or a failure, and an operation that holds the agent's
-// lock, such as Create, are waited for (at most a minute and a half). If
-// the virtual machine is deleted meanwhile, the error wraps ErrNotFound. If
-// the start fails, the error carries the reason recorded by the agent.
+// lock, such as Create, are waited for (at most two minutes). If the
+// virtual machine is deleted meanwhile, the error wraps ErrNotFound. If the
+// start fails, the error carries the reason recorded by the agent.
 func (s *Service) Start(ctx context.Context, name vm.Name, progress func(vm.Progress)) error {
 	progress = monotonic(progress)
 	if _, err := s.cfg.Store.Load(name); err != nil {
@@ -237,16 +240,23 @@ func (s *Service) launch(ctx context.Context, name vm.Name, progress func(vm.Pro
 }
 
 // monotonic returns a progress callback that passes on to progress, if not
-// nil, only stages later than those passed on before. Stages that an agent
-// reported before it could be reached are not seen, so the start reports
-// the first stage itself; the agent reports it again.
+// nil, only stages later than those passed on before, so that a stage the
+// start reports itself and the agent reports again is seen once. Stages
+// that an agent reported before it could be reached are not seen, so the
+// start reports the first stage itself.
+//
+// vm.StageRunningHooks is reported once for every hook (hooks.md §6): after
+// it, a report of the same stage is passed on too if it names another hook
+// than the last one passed on. Hook names are unique, so each hook is seen
+// once.
 func monotonic(progress func(vm.Progress)) func(vm.Progress) {
-	var last vm.Stage
+	var last vm.Progress
 	return func(p vm.Progress) {
-		if p.Stage <= last {
+		nextHook := p.Stage == vm.StageRunningHooks && last.Stage == vm.StageRunningHooks && p.Hook != last.Hook
+		if p.Stage <= last.Stage && !nextHook {
 			return
 		}
-		last = p.Stage
+		last = p
 		if progress != nil {
 			progress(p)
 		}
@@ -332,8 +342,8 @@ func errText(err error) string {
 // Stop stops the virtual machine called name and returns once it has
 // stopped, or once its agent has gone away. A virtual machine without an
 // agent is stopped already; an agent that cannot be reached yet, for
-// example one that is still starting up, is retried. Stop waits at most a
-// minute and a half.
+// example one that is still starting up, is retried. Stop waits at most
+// two minutes, the longest an agent takes to stop (see exitTimeout).
 func (s *Service) Stop(ctx context.Context, name vm.Name) error {
 	if _, err := s.cfg.Store.Load(name); errors.Is(err, ErrNotFound) {
 		return err
@@ -410,7 +420,7 @@ func (s *Service) agentGone(name vm.Name) (bool, error) {
 // Delete deletes the virtual machine called name, with its disk. A running
 // virtual machine is stopped first. To make sure that no agent uses the
 // files any more, Delete takes the agent's lock while it deletes them,
-// waiting at most a minute and a half for an exiting agent to release it.
+// waiting at most two minutes for an exiting agent to release it.
 func (s *Service) Delete(ctx context.Context, name vm.Name) (err error) {
 	if err := s.stop(ctx, name); err != nil {
 		return err

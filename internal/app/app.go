@@ -145,7 +145,8 @@ type CreateProgress struct {
 //
 // On first use Create generates the user's SSH key pair. It downloads the
 // base image unless it is cached, generates the guest's SSH host key and
-// records it, writes the cloud-init seed and creates the disk. If the
+// records it, writes the cloud-init seed, creates the disk and marks the
+// first boot as pending, so that it runs the first-boot hooks. If the
 // virtual machine exists, the error wraps ErrExists; if another operation
 // holds its lock, for example another Create, it wraps ErrBusy. An invalid
 // name or spec is reported before anything is done. If a later step fails,
@@ -217,6 +218,12 @@ func (s *Service) Create(ctx context.Context, name vm.Name, spec vm.Spec, progre
 	progress(CreateProgress{Stage: vm.StageCreatingDisk})
 	if err := s.cfg.CreateDisk(ctx, base, p.Disk, spec.Disk); err != nil {
 		return failed(msgCreateFailed, name, l10n.Wrap(err, msgCreateDiskFailed, nil))
+	}
+	// Written last, into the complete virtual machine: its first boot runs
+	// the first-boot hooks (hooks.md §3). Without the marker they would
+	// never run, so failing to write it fails the creation.
+	if err := s.cfg.Store.MarkFirstBootPending(name); err != nil {
+		return failed(msgCreateFailed, name, err)
 	}
 	return nil
 }

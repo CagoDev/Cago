@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/store"
@@ -77,6 +79,35 @@ func TestDeleteKeepsAVMWhoseAgentDoesNotExit(t *testing.T) {
 		if _, err := e.store.Load(n); err != nil {
 			t.Errorf("Load after the failed Delete: %v, want the VM kept", err)
 		}
+	})
+}
+
+func TestDeleteWaitsForTheLongestStopOfAnAgent(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		e := newEnv(t)
+		n := e.create("work")
+		if err := os.MkdirAll(e.store.RunDir(), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		unlock, err := platform.TryLock(e.lockPath(n))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// An agent may take 95 seconds to stop (hooks.md §8) before it
+		// exits and releases its lock.
+		const agentStop = 95*time.Second + time.Second
+		release := sync.OnceFunc(func() { unlock() })
+		defer release() // also if the test fails first
+		time.AfterFunc(agentStop, release)
+		begin := time.Now()
+		if err := e.svc.Delete(context.Background(), n); err != nil {
+			t.Fatalf("Delete: %v, want it to wait for the agent", err)
+		}
+		if waited := time.Since(begin); waited < agentStop {
+			t.Errorf("Delete returned after %v, before the agent released its lock after %v", waited, agentStop)
+		}
+		checkDeleted(t, e, n)
 	})
 }
 
