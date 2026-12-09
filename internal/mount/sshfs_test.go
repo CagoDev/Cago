@@ -272,17 +272,24 @@ func TestStartReportsSFTPProtocolFailure(t *testing.T) {
 
 func TestStartFailsWhenTheMountDoesNotAppear(t *testing.T) {
 	t.Parallel()
-	sshfsEnded := make(chan struct{})
+	// sshfs is connected, but the mount point never appears. The readiness
+	// check fails only once sshfs has finished the SFTP handshake: otherwise
+	// Start could give up and close the session in the middle of it, which
+	// the real check, failing only after its timeout, never does.
+	connected, sshfsEnded := make(chan struct{}), make(chan struct{})
 	client := fakeGuest(t, func(cmd string, ch ssh.Channel) uint32 {
 		switch cmd {
 		case waitCmdX:
+			<-connected
 			return 124 // timeout expired
 		case sshfsCmdX:
 			defer close(sshfsEnded)
 			c := sftpOverChannel(t, ch)
 			if c == nil {
+				close(connected) // the error is reported; let Start go on
 				return 1
 			}
+			close(connected)
 			c.Wait() // until the host gives up on the mount
 			return 0
 		}
