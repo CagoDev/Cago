@@ -1,6 +1,7 @@
 "app.busy" = "virtual machine is busy"
 "app.notRunning" = "virtual machine is not running"
 "vm.diskShrink" = "disk size cannot be reduced"
+"vm.invalidHooks" = "invalid hooks"
 "vm.invalidName" = "invalid virtual machine name"
 "vm.invalidSpec" = "invalid virtual machine specification"
 "vm.nameEmpty" = "invalid virtual machine name: name is empty"
@@ -699,6 +700,50 @@ other = "disk size cannot be reduced: from {{.From}} to {{.To}}"
 description = "Path is a Windows path in double quotes, with each backslash doubled; Component is \".\" or \"..\" in double quotes."
 other = "host path {{.Path}} contains a {{.Component}} component"
 
+["vm.hookDuplicate"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes."
+other = "{{.Point}}: another hook is already called {{.Name}}"
+
+["vm.hookGuestNotAllowed"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. guest and host are keys of hooks.yaml; do not translate them."
+other = "{{.Point}}: hook {{.Name}} cannot run in the guest: at {{.Point}}, only host hooks are allowed"
+
+["vm.hookNUL"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. NUL is the character with code 0."
+other = "{{.Point}}: hook {{.Name}} contains a NUL character"
+
+["vm.hookName"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is the rejected name in double quotes; Max is a number. The letters are the ASCII letters a to z."
+other = "{{.Point}}: invalid hook name {{.Name}}: want 1 to {{.Max}} lowercase letters, digits and '-', starting with a letter"
+
+["vm.hookNameEmpty"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it."
+other = "{{.Point}}: a hook has no name"
+
+["vm.hookProgram"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. host is a key of hooks.yaml; do not translate it."
+other = "{{.Point}}: hook {{.Name}}: host must start with the program to run"
+
+["vm.hookScriptEmpty"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. guest is a key of hooks.yaml; do not translate it."
+other = "{{.Point}}: hook {{.Name}}: the guest script is empty"
+
+["vm.hookScriptTooLarge"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. Max is a size such as 64KiB."
+other = "{{.Point}}: hook {{.Name}}: the guest script is larger than {{.Max}}"
+
+["vm.hookSide"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. host and guest are keys of hooks.yaml; do not translate them."
+other = "{{.Point}}: hook {{.Name}} must have exactly one of host and guest"
+
+["vm.hookTimeout"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. Min, Max and Got are durations such as 1s or 2h0m0s."
+other = "{{.Point}}: hook {{.Name}}: timeout must be between {{.Min}} and {{.Max}}, got {{.Got}}"
+
+["vm.hookUnknownPoint"]
+description = "Point is the rejected hook point."
+other = "unknown hook point {{.Point}}"
+
 ["vm.memoryOutOfRange"]
 description = "Shown next to the memory field of a virtual machine. Min, Max and Got are sizes such as 512MiB."
 other = "memory must be between {{.Min}} and {{.Max}}, got {{.Got}}"
@@ -746,6 +791,10 @@ other = "Downloading the base image"
 ["vm.stageProvisioning"]
 description = "Boot stage of a virtual machine."
 other = "Setting up the virtual machine (first boot)"
+
+["vm.stageRunningHooks"]
+description = "Boot stage of a virtual machine: the user's hooks (commands run at fixed moments of the boot) are running."
+other = "Running hooks"
 
 ["vm.stageStartingVM"]
 description = "Boot stage of a virtual machine."

@@ -32,6 +32,7 @@ func TestStageText(t *testing.T) {
 		vm.StageStartingVM:       "Starting the virtual machine",
 		vm.StageWaitingForSSH:    "Waiting for the virtual machine to boot",
 		vm.StageProvisioning:     "Setting up the virtual machine (first boot)",
+		vm.StageRunningHooks:     "Running hooks",
 		vm.Stage(0):              "Stage(0)",
 	} {
 		if got := st.Text(loc); got != want {

@@ -135,18 +135,21 @@ func TestProgressJSON(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		stage vm.Stage
+		hook  string
 		want  string
 	}{
-		{vm.StageDownloadingImage, `{"stage":"downloading-image"}`},
-		{vm.StageCreatingDisk, `{"stage":"creating-disk"}`},
-		{vm.StageStartingVM, `{"stage":"starting-vm"}`},
-		{vm.StageWaitingForSSH, `{"stage":"waiting-for-ssh"}`},
-		{vm.StageProvisioning, `{"stage":"provisioning"}`},
+		{vm.StageDownloadingImage, "", `{"stage":"downloading-image"}`},
+		{vm.StageCreatingDisk, "", `{"stage":"creating-disk"}`},
+		{vm.StageStartingVM, "", `{"stage":"starting-vm"}`},
+		{vm.StageWaitingForSSH, "", `{"stage":"waiting-for-ssh"}`},
+		{vm.StageProvisioning, "", `{"stage":"provisioning"}`},
+		// hooks.md §6.
+		{vm.StageRunningHooks, "install-node", `{"stage":"running-hooks","hook":"install-node"}`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
 			t.Parallel()
-			ev := vm.Progress{Stage: tt.stage}
+			ev := vm.Progress{Stage: tt.stage, Hook: tt.hook}
 			b, err := json.Marshal(ev)
 			if err != nil {
 				t.Fatalf("Marshal error = %v", err)
@@ -181,7 +184,7 @@ func TestMarshalTextRejectsInvalidValues(t *testing.T) {
 		{"state out of range", vm.State(4)},
 		{"negative state", vm.State(-1)},
 		{"zero stage", vm.Stage(0)},
-		{"stage out of range", vm.Stage(6)},
+		{"stage out of range", vm.Stage(7)},
 		{"zero progress", vm.Progress{}},
 		{"state changed with invalid state", vm.StateChanged{From: vm.Running, To: vm.State(9)}},
 	}

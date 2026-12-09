@@ -70,6 +70,9 @@ const (
 	StageStartingVM
 	StageWaitingForSSH
 	StageProvisioning
+	// StageRunningHooks is reported once for every first-boot and boot hook,
+	// with the hook's name in Progress.Hook (hooks.md §6).
+	StageRunningHooks
 )
 
 // String returns the stable name of st, for example "waiting-for-ssh".
@@ -85,13 +88,15 @@ func (st Stage) String() string {
 		return "waiting-for-ssh"
 	case StageProvisioning:
 		return "provisioning"
+	case StageRunningHooks:
+		return "running-hooks"
 	}
 	return fmt.Sprintf("Stage(%d)", int(st))
 }
 
 // MarshalText implements encoding.TextMarshaler using the String form.
 func (st Stage) MarshalText() ([]byte, error) {
-	if st < StageDownloadingImage || st > StageProvisioning {
+	if st < StageDownloadingImage || st > StageRunningHooks {
 		return nil, fmt.Errorf("invalid stage %d", int(st))
 	}
 	return []byte(st.String()), nil
@@ -100,7 +105,7 @@ func (st Stage) MarshalText() ([]byte, error) {
 // UnmarshalText implements encoding.TextUnmarshaler. It accepts the names
 // returned by String.
 func (st *Stage) UnmarshalText(text []byte) error {
-	for c := StageDownloadingImage; c <= StageProvisioning; c++ {
+	for c := StageDownloadingImage; c <= StageRunningHooks; c++ {
 		if c.String() == string(text) {
 			*st = c
 			return nil
@@ -113,6 +118,9 @@ func (st *Stage) UnmarshalText(text []byte) error {
 // emitted by the components that perform the stages, not by State.Apply.
 type Progress struct {
 	Stage Stage `json:"stage"`
+	// Hook is the name of the hook that is running, for StageRunningHooks;
+	// empty for the other stages.
+	Hook string `json:"hook,omitempty"`
 }
 
 // EventType returns "progress".

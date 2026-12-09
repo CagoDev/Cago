@@ -875,6 +875,65 @@ description = "Path is a Windows path in double quotes, with each backslash doub
 hash = "sha1-cb57c5f40c10db6366d1f4c94cc854879a83921b"
 other = "宿主机路径 {{.Path}} 包含 {{.Component}} 路径段"
 
+["vm.hookDuplicate"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes."
+hash = "sha1-d4cbaa428dc67672162bd9753d0613c05dad8d33"
+other = "{{.Point}}：已有名为 {{.Name}} 的钩子"
+
+["vm.hookGuestNotAllowed"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. guest and host are keys of hooks.yaml; do not translate them."
+hash = "sha1-4df89874bbd75a9350985d93e90e8cca14abecd2"
+other = "{{.Point}}：钩子 {{.Name}} 不能在虚拟机内运行：{{.Point}} 只允许 host 钩子"
+
+["vm.hookNUL"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. NUL is the character with code 0."
+hash = "sha1-39e9aca05bb3eecbfd938a305c61366cf0a178ed"
+other = "{{.Point}}：钩子 {{.Name}} 包含 NUL 字符"
+
+["vm.hookName"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is the rejected name in double quotes; Max is a number. The letters are the ASCII letters a to z."
+hash = "sha1-1600e66f76fc2714d3c39285b2fe9368c0e28f40"
+other = "{{.Point}}：钩子名称 {{.Name}} 无效：应为 1 到 {{.Max}} 个小写字母、数字或 '-'，并以字母开头"
+
+["vm.hookNameEmpty"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it."
+hash = "sha1-35c4908659157c8e5932a3aa0869bd8075f0b862"
+other = "{{.Point}}：有一个钩子没有名称"
+
+["vm.hookProgram"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. host is a key of hooks.yaml; do not translate it."
+hash = "sha1-93069e204640e49cb8fd0e0a2c7c1e1d180bc5eb"
+other = "{{.Point}}：钩子 {{.Name}}：host 的第一项必须是要执行的程序"
+
+["vm.hookScriptEmpty"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. guest is a key of hooks.yaml; do not translate it."
+hash = "sha1-a4b6a87aad1a1d8adbd173226cf99b8466a326f8"
+other = "{{.Point}}：钩子 {{.Name}}：guest 脚本为空"
+
+["vm.hookScriptTooLarge"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. Max is a size such as 64KiB."
+hash = "sha1-a1aae178365aafa10a2248be3a0e539cc42f5c44"
+other = "{{.Point}}：钩子 {{.Name}}：guest 脚本超过 {{.Max}}"
+
+["vm.hookSide"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. host and guest are keys of hooks.yaml; do not translate them."
+hash = "sha1-b4cdd7f79d352682e1f8e3fb4873453d6586f9c1"
+other = "{{.Point}}：钩子 {{.Name}} 必须且只能设置 host 和 guest 中的一个"
+
+["vm.hookTimeout"]
+description = "Point is a hook point such as pre-start, as written in hooks.yaml; do not translate it. Name is a hook name in double quotes. Min, Max and Got are durations such as 1s or 2h0m0s."
+hash = "sha1-5460002857be66fb641a671a295056d5f364de4b"
+other = "{{.Point}}：钩子 {{.Name}}：超时时间必须在 {{.Min}} 到 {{.Max}} 之间，设置的是 {{.Got}}"
+
+["vm.hookUnknownPoint"]
+description = "Point is the rejected hook point."
+hash = "sha1-eeafc6a073ffea10a3c8cd3018936f33f9f46120"
+other = "未知的钩子挂载点 {{.Point}}"
+
+["vm.invalidHooks"]
+hash = "sha1-3d7e97ef1a1a8c62c4a3240bfa8f23bca63e65e9"
+other = "钩子配置无效"
+
 ["vm.invalidName"]
 hash = "sha1-912a794fa3a877027f22a4714f74c42966a0155d"
 other = "虚拟机名称无效"
@@ -946,6 +1005,11 @@ other = "正在下载基础镜像"
 description = "Boot stage of a virtual machine."
 hash = "sha1-ad04aebf2167920b424ee4e10fe92f811f2943d3"
 other = "正在配置虚拟机（首次启动）"
+
+["vm.stageRunningHooks"]
+description = "Boot stage of a virtual machine: the user's hooks (commands run at fixed moments of the boot) are running."
+hash = "sha1-de1f2c7397385fbd937b264520ff277793033384"
+other = "正在运行钩子"
 
 ["vm.stageStartingVM"]
 description = "Boot stage of a virtual machine."
