@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -281,7 +282,9 @@ func waits(cancelled chan struct{}) hostProgram {
 
 // yamlQuote quotes s for YAML, as a double-quoted string.
 func yamlQuote(s string) string {
-	return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
+	// Go's escapes, \n among them, are escapes of YAML's double-quoted
+	// strings too.
+	return strconv.Quote(s)
 }
 
 func TestInvalidHooksFailTheStart(t *testing.T) {
@@ -470,7 +473,6 @@ func TestHostHookMessageBlocksTheStartBeforeTheMachineStarts(t *testing.T) {
 		if dir, file := filepath.Split(path); filepath.Clean(dir) != h.store.VMPaths(h.name).DataDir || !strings.HasPrefix(file, "hook-message-") {
 			t.Errorf("CAGO_HOOK_MESSAGE = %q, want a file hook-message-* in %s", path, h.store.VMPaths(h.name).DataDir)
 		}
-		h.checkNoMessageFiles()
 	})
 }
 
@@ -528,7 +530,6 @@ func TestHookThatCannotStart(t *testing.T) {
 				if ran := host.ran(); len(ran) != 0 {
 					t.Errorf("programs run = %q, want none", ran)
 				}
-				h.checkNoMessageFiles()
 			})
 		})
 	}
@@ -743,7 +744,10 @@ func TestGuestHookTimeout(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t, nil)
-		h.writeHooks("version: 1\nboot:\n  - name: slow\n    guest: sleep infinity\n    timeout: 1m\n")
+		// The hook writes its message file, which is to be removed
+		// although the hook did not end.
+		h.writeHooks("version: 1\nboot:\n  - name: slow\n    timeout: 1m\n    guest: |\n" +
+			"      echo late > \"$CAGO_HOOK_MESSAGE\"\n      sleep infinity\n")
 		h.start(h.config())
 		start := time.Now()
 		err := h.waitWithin(time.Hour)
@@ -775,16 +779,20 @@ func TestStopDuringABootHookEndsIt(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := newHarness(t, nil)
+		// The stop ends the hook, whose message file stays in the guest
+		// rather than delaying the stop (hooks.md §5); checked below.
+		h.leavesGuestMessages()
 		h.markFirstBoot()
+		const script = "echo stopped > \"$CAGO_HOOK_MESSAGE\"\nsleep infinity\n"
 		h.writeHooks("version: 1\n" +
-			"first-boot:\n  - name: install\n    guest: sleep infinity\n" +
+			"first-boot:\n  - name: install\n    guest: " + yamlQuote(script) + "\n" +
 			"pre-stop:\n  - name: before\n    host: [\"hooks/before\"]\n" +
 			"post-stop:\n  - name: after\n    host: [\"hooks/after\"]\n")
 		cfg, host := withHost(h.config(), map[string]hostProgram{"before": exits(0, ""), "after": exits(0, "")})
 		h.start(cfg)
 		h.waitState(vm.Starting)
 		synctest.Wait() // the first-boot hook runs
-		if !h.ranGuest("sleep infinity") {
+		if !h.ranGuest(script) {
 			t.Fatalf("guest commands = %q, want the first-boot hook running", h.guestCommands())
 		}
 		start := time.Now()
@@ -803,6 +811,15 @@ func TestStopDuringABootHookEndsIt(t *testing.T) {
 		// Not running yet: no pre-stop, but post-stop (hooks.md §2).
 		if got, want := host.ran(), []string{"after"}; !slices.Equal(got, want) {
 			t.Errorf("programs run = %q, want %q", got, want)
+		}
+		var left []string
+		for _, f := range h.machine.Files("/tmp") {
+			if strings.HasPrefix(f, "/tmp/cago-hook-message-") {
+				left = append(left, f)
+			}
+		}
+		if len(left) != 1 {
+			t.Errorf("message files in the guest's /tmp = %q, want the one of the ended hook", left)
 		}
 	})
 }
@@ -875,7 +892,6 @@ func TestFailingReadyHookIsOnlyLogged(t *testing.T) {
 		if log := h.hooksLog(); !strings.Contains(log, "ready one: failed: hook one (ready) failed with exit status 7; message: not blocking\n") {
 			t.Errorf("hooks.log:\n%s\nwant the failure and the message of hook one", log)
 		}
-		h.checkNoMessageFiles()
 	})
 }
 

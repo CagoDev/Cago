@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -66,6 +67,32 @@ type harness struct {
 	l       *listener
 	client  *api.Client
 	result  chan error
+	// guestMessagesLeft exempts the machine from the check that no message
+	// file of a guest hook is left in its /tmp: a guest hook that a stop
+	// request ended leaves it (hooks.md §5). See leavesGuestMessages.
+	guestMessagesLeft bool
+}
+
+// leavesGuestMessages exempts the harness's machine from the check that no
+// message file of a guest hook is left, for a test in which a stop request
+// ends a guest hook.
+func (h *harness) leavesGuestMessages() { h.guestMessagesLeft = true }
+
+// checkNoMessages fails the test if a message file of a hook is left: of a
+// host hook in the data directory, or, unless exempted, of a guest hook in
+// the guest's /tmp (hooks.md §5, §10). It is run when the test ends, after
+// the agents have stopped.
+func (h *harness) checkNoMessages() {
+	h.t.Helper()
+	h.checkNoMessageFiles()
+	if h.guestMessagesLeft {
+		return
+	}
+	for _, f := range h.machine.Files("/tmp") {
+		if strings.HasPrefix(f, "/tmp/cago-hook-message-") {
+			h.t.Errorf("message file %s left in the guest", f)
+		}
+	}
 }
 
 // newHarness creates the virtual machine "work" in a store on a temporary
@@ -91,10 +118,14 @@ func newHarness(t *testing.T, change func(*agenttest.Config)) *harness {
 		change(&mcfg)
 	}
 	l := newListener()
-	return &harness{
+	h := &harness{
 		t: t, home: home, store: st, name: name, keys: k, machine: agenttest.New(mcfg),
 		l: l, client: api.NewClient(l.dial),
 	}
+	// Registered before any agent starts, so it runs after the cleanups
+	// that stop them, whatever the test did.
+	t.Cleanup(h.checkNoMessages)
+	return h
 }
 
 // again returns a harness for the next start of the same virtual machine:
@@ -102,11 +133,13 @@ func newHarness(t *testing.T, change func(*agenttest.Config)) *harness {
 // once) and a new listener.
 func (h *harness) again() *harness {
 	l := newListener()
-	return &harness{
+	next := &harness{
 		t: h.t, home: h.home, store: h.store, name: h.name, keys: h.keys,
 		machine: agenttest.New(agenttest.Config{HostKey: h.keys.host, AuthorizedKey: h.keys.userPub}),
 		l:       l, client: api.NewClient(l.dial),
 	}
+	h.t.Cleanup(next.checkNoMessages)
+	return next
 }
 
 // config returns the agent configuration for the harness.

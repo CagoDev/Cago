@@ -92,10 +92,11 @@ type Config struct {
 	// runHost runs the process of a host hook and returns its exit status
 	// and, if not nil, what the hook left running, which the agent closes
 	// once the virtual machine has stopped; nil means runProcess. It must
-	// end the process, and everything it has started, once ctx ends, and
-	// then return ctx's error; any other error means that the process could
-	// not be started. Tests in synctest bubbles, which cannot wait for real
-	// processes, replace it.
+	// end the process, and everything it has started in its job, once ctx
+	// ends, and then return ctx's error, with leftovers also then if
+	// something outside the job remains; any other error means that the
+	// process could not be started. Tests in synctest bubbles, which cannot
+	// wait for real processes, replace it.
 	runHost func(ctx context.Context, cmd hostCommand) (status int, leftovers io.Closer, err error)
 }
 

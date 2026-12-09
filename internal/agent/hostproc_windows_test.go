@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/CagoDev/cago/internal/agent"
+	"github.com/CagoDev/cago/internal/platform"
 	"github.com/CagoDev/cago/internal/vm"
 )
 
@@ -72,14 +73,28 @@ func runHookHelper(mode string, args []string) int {
 		}
 		return sleepLong()
 	case "daemon":
-		// Start a grandchild running mode args[1], with the output if
-		// args[2] is "inherit", report its pid, and exit once the test has
-		// seen the grandchild: the file args[0] appears.
-		if err := startGrandchild(args[1], args[2] == "inherit"); err != nil {
+		// Start a grandchild running mode args[1] with the arguments
+		// args[3:], with the output if args[2] is "inherit", report its
+		// pid, and exit once the test has seen the grandchild: the file
+		// args[0] appears.
+		if err := startGrandchild(args[1], args[2] == "inherit", args[3:]...); err != nil {
 			fmt.Println(err)
 			return 1
 		}
 		return waitForFile(args[0])
+	case "breakaway":
+		// Start a grandchild that leaves the hook's job, as cago -d starts
+		// an agent, keeps the output and runs chatter with args; report its
+		// pid and wait to be killed.
+		exe, _ := os.Executable()
+		p, err := platform.SpawnDetached(exe, append([]string{exe, hookHelperArg, "chatter"}, args...),
+			&os.ProcAttr{Files: []*os.File{nil, os.Stdout, os.Stderr}})
+		if err != nil {
+			fmt.Println(err)
+			return 1
+		}
+		fmt.Printf("pid %d\n", p.Pid)
+		return sleepLong()
 	case "leave":
 		// Start a grandchild without the output, report its pid and exit.
 		if err := startGrandchild("sleep", false); err != nil {
@@ -90,10 +105,27 @@ func runHookHelper(mode string, args []string) int {
 	case "sleep":
 		return sleepLong()
 	case "chatter":
-		// Print a line every few milliseconds until killed.
+		// Once the hook, this process's parent, has exited, write to the
+		// output without pause for well past the agent's grace for the
+		// hook's output, far more than a pipe buffers; then create the
+		// file args[0] and go on writing now and then until killed. A
+		// write that fails ends the process with status 1; one that blocks
+		// for good keeps args[0] from appearing.
+		if !waitForExit(os.Getppid()) {
+			return 1
+		}
+		line := strings.Repeat("x", 1023) + "\n"
+		for start := time.Now(); time.Since(start) < 400*time.Millisecond; {
+			if _, err := os.Stdout.WriteString(line); err != nil {
+				return 1
+			}
+		}
+		if err := os.WriteFile(args[0], nil, 0o600); err != nil {
+			return 1
+		}
 		ticker := time.NewTicker(5 * time.Millisecond)
 		for range ticker.C {
-			if _, err := fmt.Println("tick"); err != nil {
+			if _, err := os.Stdout.WriteString(line); err != nil {
 				return 1
 			}
 		}
@@ -101,10 +133,10 @@ func runHookHelper(mode string, args []string) int {
 	return 2
 }
 
-// startGrandchild starts the test binary in mode, with this process's
-// output if inherit is set, and prints "pid N" for it.
-func startGrandchild(mode string, inherit bool) error {
-	cmd := exec.Command(os.Args[0], hookHelperArg, mode)
+// startGrandchild starts the test binary in mode with args, with this
+// process's output if inherit is set, and prints "pid N" for it.
+func startGrandchild(mode string, inherit bool, args ...string) error {
+	cmd := exec.Command(os.Args[0], append([]string{hookHelperArg, mode}, args...)...)
 	if inherit {
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	}
@@ -113,6 +145,19 @@ func startGrandchild(mode string, inherit bool) error {
 	}
 	fmt.Printf("pid %d\n", cmd.Process.Pid)
 	return nil
+}
+
+// waitForExit waits, at most a few seconds, until the process pid has exited
+// and reports whether it has. A process that cannot be opened has exited
+// already.
+func waitForExit(pid int) bool {
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return true
+	}
+	defer windows.CloseHandle(h)
+	ev, _ := windows.WaitForSingleObject(h, 5000)
+	return ev == windows.WAIT_OBJECT_0
 }
 
 // waitForFile waits until the file path exists and returns 0, or 1 after a
@@ -213,7 +258,6 @@ func TestHostHookProcess(t *testing.T) {
 					t.Errorf("hooks.log:\n%s\nwant it to contain %q", log, want)
 				}
 			}
-			h.checkNoMessageFiles()
 		})
 	}
 }
@@ -386,13 +430,16 @@ func TestWhatAHostHookLeavesRunningEndsWhenReleased(t *testing.T) {
 	checkEnds(t, child)
 }
 
-func TestOutputOfWhatAHostHookLeavesIsCutOff(t *testing.T) {
+func TestWhatAHostHookLeavesCanKeepWriting(t *testing.T) {
 	t.Parallel()
 	path, create := goAhead(t)
+	past := filepath.Join(t.TempDir(), "past")
 	out := &pidWriter{t: t, seen: create}
-	// The child keeps the output open and writes to it.
+	// The child inherits the output and goes on writing to it after the
+	// hook has exited (hooks.md §5).
 	start := time.Now()
-	status, leftovers, err := agent.RunProcess(context.Background(), helperCommand(t, out, "daemon", path, "chatter", "inherit"))
+	status, leftovers, err := agent.RunProcess(context.Background(),
+		helperCommand(t, out, "daemon", path, "chatter", "inherit", past))
 	if err != nil || status != 0 || leftovers == nil {
 		t.Fatalf("RunProcess = %d, %v, %v; want 0, the processes left, nil", status, leftovers, err)
 	}
@@ -400,17 +447,45 @@ func TestOutputOfWhatAHostHookLeavesIsCutOff(t *testing.T) {
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("RunProcess returned after %v, want it not to wait for the child's output", d)
 	}
-	// Nothing reaches the output once RunProcess has returned.
-	written := out.written()
-	wait := time.NewTimer(100 * time.Millisecond)
-	<-wait.C
-	if got := out.written(); got != written {
-		t.Errorf("%d lines written after RunProcess returned", got-written)
-	}
-	// The child, whose output is gone, may end by itself; closing ends it
-	// anyway.
+	checkKeepsWriting(t, out, past)
 	if err := leftovers.Close(); err != nil {
 		t.Errorf("close the processes left: %v", err)
 	}
 	checkEnds(t, out.child())
+}
+
+// checkKeepsWriting checks that the chatter reported to out, which writes
+// once the hook has exited, gets past the grace for the hook's output, the
+// file past appearing, and still runs, while nothing of what it writes
+// reaches out after the hook.
+func checkKeepsWriting(t *testing.T, out *pidWriter, past string) {
+	t.Helper()
+	written := out.written()
+	if waitForFile(past) != 0 {
+		t.Error("the child did not get past writing for 400ms")
+	}
+	checkRuns(t, out.child())
+	if got := out.written(); got != written {
+		t.Errorf("%d lines written after RunProcess returned", got-written)
+	}
+}
+
+func TestWhatAnEndedHostHookLeftOutsideItsJobCanKeepWriting(t *testing.T) {
+	t.Parallel()
+	past := filepath.Join(t.TempDir(), "past")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// The hook is ended as soon as it has started a child that left its
+	// job, which keeps the output; ending the hook does not end it.
+	out := &pidWriter{t: t, seen: cancel}
+	start := time.Now()
+	status, leftovers, err := agent.RunProcess(ctx, helperCommand(t, out, "breakaway", past))
+	if !errors.Is(err, context.Canceled) || leftovers == nil {
+		t.Fatalf("RunProcess = %d, %v, %v; want the context's error and the output kept for the child", status, leftovers, err)
+	}
+	defer leftovers.Close()
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("RunProcess returned after %v, want it not to wait for the child's output", d)
+	}
+	checkKeepsWriting(t, out, past)
 }
