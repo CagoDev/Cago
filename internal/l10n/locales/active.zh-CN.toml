@@ -28,6 +28,41 @@ description = "Error: the system in the virtual machine shut down by itself befo
 hash = "sha1-11dab87e588fd66f2a38d78919d1e5dd563f7c85"
 other = "虚拟机内系统在启动过程中关机"
 
+["agent.hookBlocked"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, stopped the start on purpose. Name is the hook's name and Point the moment it runs at, such as pre-start, both as written in the hook configuration; do not translate them. Reason is the hook's own explanation, shown as the hook wrote it."
+hash = "sha1-96c159e6f1b20afac41833bf3e5faee0fc91b7a3"
+other = "钩子 {{.Name}}（{{.Point}}）阻止了启动：{{.Reason}}"
+
+["agent.hookConnLost"]
+description = "Error: a hook running in the virtual machine lost its connection to the virtual machine before it ended, as when the system in the virtual machine shuts down. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. The reason follows after a colon."
+hash = "sha1-c0b6dabec297e98f6b68998ed587397379d357ba"
+other = "钩子 {{.Name}}（{{.Point}}）与虚拟机的连接中断"
+
+["agent.hookDriveRelative"]
+description = "Error: the program of a hook is a Windows path relative to the current directory of a drive, such as C:hook.exe or \\hooks\\hook.exe, which is not allowed. Program is that path; Dir is the configuration directory of the virtual machine, a Windows path."
+hash = "sha1-ce12f944cba4d1fe3d8b39e2689600f1139f5a4b"
+other = "程序 {{.Program}} 是相对于某个驱动器当前目录的路径；请使用绝对路径，或相对于 {{.Dir}} 的路径"
+
+["agent.hookFailed"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, failed. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Status is the exit status, a number; Output is the end of what the hook printed, possibly several lines."
+hash = "sha1-542b9425abe4dbefce52e60661b468501ec26163"
+other = "钩子 {{.Name}}（{{.Point}}）失败，退出状态 {{.Status}}：{{.Output}}"
+
+["agent.hookFailedSilently"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, failed without printing anything. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Status is the exit status, a number."
+hash = "sha1-b3948cf2b879decdb392d46705af9d6244b407ae"
+other = "钩子 {{.Name}}（{{.Point}}）失败，退出状态 {{.Status}}"
+
+["agent.hookStart"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, could not be started. Name is the hook's name and Point the moment it runs at, such as pre-start, both as written in the hook configuration; do not translate them. The reason follows after a colon."
+hash = "sha1-f1d961b10a9148863d889c612bc8bc9db1cef6dd"
+other = "启动钩子 {{.Name}}（{{.Point}}）"
+
+["agent.hookTimeout"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, was still running after its time limit and was ended. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Timeout is a Go duration such as 10m0s."
+hash = "sha1-5484e916e37c6ee949f7d93dd2e6fd96b10e360b"
+other = "钩子 {{.Name}}（{{.Point}}）超过 {{.Timeout}} 仍未结束"
+
 ["agent.mount"]
 description = "Error: the host directory Dir, a Windows path, could not be made available in the virtual machine. The reason follows after a colon."
 hash = "sha1-48c631177a67ca6c412d514c6dc88da1f8dd3849"
@@ -285,6 +320,11 @@ other = "数据目录"
 description = "Error: the disk of the virtual machine is larger than its configuration asks for, and disks cannot be made smaller. Current and Want are sizes such as 20GiB."
 hash = "sha1-9ed042e37b49a655cf46fbfcfff4e42656b28376"
 other = "磁盘不能缩小：当前为 {{.Current}}，配置要求 {{.Want}}"
+
+["main.executable"]
+description = "Error: the background process for the virtual machine could not find the path of its own program, cago.exe, which hooks need. The reason follows after a colon."
+hash = "sha1-6d18d78578a386982f8bd8e6b7a69ebfd2fd5c27"
+other = "查找 cago 程序的路径"
 
 ["main.hostKey"]
 description = "Error: the SSH host key of the virtual machine that cago recorded when creating it cannot be read. The reason follows after a colon."

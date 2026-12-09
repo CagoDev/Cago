@@ -61,6 +61,10 @@ func TestAgentConfigPreparesTheBundledQEMU(t *testing.T) {
 	if string(cfg.PrivateKey) != "private" || string(cfg.HostKey) != "host" || cfg.Name != name || cfg.Store != st || cfg.Machine == nil {
 		t.Errorf("agentConfig = %+v, want the keys, name, store and machine set", cfg)
 	}
+	// The hooks receive the specification (hooks.md §7).
+	if cfg.Spec != spec {
+		t.Errorf("agentConfig Spec = %+v, want %+v", cfg.Spec, spec)
+	}
 	// The QEMU is missing, so Prepare fails before it runs any program.
 	dir := bundledQEMUDir(st.RuntimeDir())
 	if err := cfg.Prepare(context.Background()); err == nil || !strings.Contains(err.Error(), dir) {

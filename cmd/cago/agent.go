@@ -119,14 +119,17 @@ func openLog(logs string) (*os.File, error) {
 // stopped. It returns the kill-on-close job that the agent process
 // belongs to, if it was created; the caller keeps it open until the
 // process exits, so that QEMU, which belongs to it too, ends with the
-// agent however the agent exits.
+// agent however the agent exits. Processes started detached
+// (platform.SpawnDetached) may leave the job: the agent of another virtual
+// machine, started by cago -d from a hook, does not end with this one.
+// QEMU and the host hooks do not ask to leave it.
 //
 // Failures before agent.Run, which records its own, are recorded in the
 // runtime state if no other agent runs the virtual machine (see
 // recordFailure); a failure to listen is not, since it usually means that
 // another agent serves the virtual machine.
 func serveAgent(ctx context.Context, home string, st *store.Store, name vm.Name, spec vm.Spec, log *slog.Logger) (*platform.Job, error) {
-	job, err := platform.NewJob()
+	job, err := platform.NewBreakawayJob()
 	if err != nil {
 		return nil, recordFailure(st, name, err)
 	}
@@ -137,6 +140,14 @@ func serveAgent(ctx context.Context, home string, st *store.Store, name vm.Name,
 	if err != nil {
 		return job, recordFailure(st, name, err)
 	}
+	// Host hooks run with the agent's environment and may call cago -d
+	// (hooks.md §7); package agent reads neither itself.
+	exe, err := os.Executable()
+	if err != nil {
+		return job, recordFailure(st, name, l10n.Wrap(err, msgExecutable, nil))
+	}
+	cfg.Executable = exe
+	cfg.HostEnv = os.Environ()
 	ln, err := platform.ListenPipe(platform.PipeName(home, name.String()))
 	if err != nil {
 		return job, err
@@ -167,7 +178,8 @@ func recordFailure(st *store.Store, name vm.Name, err error) error {
 }
 
 // agentConfig returns the agent configuration of the virtual machine
-// called name with spec, without Listener, PID and Logger. It reads the SSH
+// called name with spec, without Listener, PID, Logger, HostEnv and
+// Executable, which serveAgent fills in from the process. It reads the SSH
 // keys; the rest of the preparation is left to Config.Prepare, which
 // agent.Run calls holding the virtual machine's lock.
 func agentConfig(st *store.Store, name vm.Name, spec vm.Spec) (agent.Config, error) {
@@ -185,6 +197,7 @@ func agentConfig(st *store.Store, name vm.Name, spec vm.Spec) (agent.Config, err
 		Name:       name,
 		Store:      st,
 		Machine:    qemu.New(machineConfig(dir, p, spec)),
+		Spec:       spec,
 		PrivateKey: privateKey,
 		HostKey:    hostKey,
 		Prepare: func(ctx context.Context) error {
@@ -244,6 +257,11 @@ var (
 		ID:          "main.userKey",
 		Description: "Error: the user's SSH key, with which cago logs in to the virtual machine, cannot be read. The reason follows after a colon.",
 		Other:       "user SSH key",
+	}
+	msgExecutable = &i18n.Message{
+		ID:          "main.executable",
+		Description: "Error: the background process for the virtual machine could not find the path of its own program, cago.exe, which hooks need. The reason follows after a colon.",
+		Other:       "find the path of the cago program",
 	}
 	msgHostKey = &i18n.Message{
 		ID:          "main.hostKey",

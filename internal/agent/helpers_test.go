@@ -58,6 +58,7 @@ func newKeys(t *testing.T) keys {
 // agent serving the api on an in-memory listener.
 type harness struct {
 	t       *testing.T
+	home    string // the data directory of store
 	store   *store.Store
 	name    vm.Name
 	keys    keys
@@ -72,7 +73,8 @@ type harness struct {
 // stand-in's configuration.
 func newHarness(t *testing.T, change func(*agenttest.Config)) *harness {
 	t.Helper()
-	st, err := store.Open(t.TempDir())
+	home := t.TempDir()
+	st, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +92,20 @@ func newHarness(t *testing.T, change func(*agenttest.Config)) *harness {
 	}
 	l := newListener()
 	return &harness{
-		t: t, store: st, name: name, keys: k, machine: agenttest.New(mcfg),
+		t: t, home: home, store: st, name: name, keys: k, machine: agenttest.New(mcfg),
 		l: l, client: api.NewClient(l.dial),
+	}
+}
+
+// again returns a harness for the next start of the same virtual machine:
+// the same store and keys, a new stand-in machine (a machine starts only
+// once) and a new listener.
+func (h *harness) again() *harness {
+	l := newListener()
+	return &harness{
+		t: h.t, home: h.home, store: h.store, name: h.name, keys: h.keys,
+		machine: agenttest.New(agenttest.Config{HostKey: h.keys.host, AuthorizedKey: h.keys.userPub}),
+		l:       l, client: api.NewClient(l.dial),
 	}
 }
 

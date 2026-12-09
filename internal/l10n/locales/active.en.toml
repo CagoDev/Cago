@@ -31,6 +31,34 @@ other = "connect to the guest's SSH server"
 description = "Error: the system in the virtual machine shut down by itself before it was ready."
 other = "the guest shut down during boot"
 
+["agent.hookBlocked"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, stopped the start on purpose. Name is the hook's name and Point the moment it runs at, such as pre-start, both as written in the hook configuration; do not translate them. Reason is the hook's own explanation, shown as the hook wrote it."
+other = "hook {{.Name}} ({{.Point}}) blocked the start: {{.Reason}}"
+
+["agent.hookConnLost"]
+description = "Error: a hook running in the virtual machine lost its connection to the virtual machine before it ended, as when the system in the virtual machine shuts down. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. The reason follows after a colon."
+other = "hook {{.Name}} ({{.Point}}) lost the connection to the guest"
+
+["agent.hookDriveRelative"]
+description = "Error: the program of a hook is a Windows path relative to the current directory of a drive, such as C:hook.exe or \\hooks\\hook.exe, which is not allowed. Program is that path; Dir is the configuration directory of the virtual machine, a Windows path."
+other = "the program {{.Program}} is relative to the current directory of a drive; use an absolute path, or a path relative to {{.Dir}}"
+
+["agent.hookFailed"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, failed. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Status is the exit status, a number; Output is the end of what the hook printed, possibly several lines."
+other = "hook {{.Name}} ({{.Point}}) failed with exit status {{.Status}}: {{.Output}}"
+
+["agent.hookFailedSilently"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, failed without printing anything. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Status is the exit status, a number."
+other = "hook {{.Name}} ({{.Point}}) failed with exit status {{.Status}}"
+
+["agent.hookStart"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, could not be started. Name is the hook's name and Point the moment it runs at, such as pre-start, both as written in the hook configuration; do not translate them. The reason follows after a colon."
+other = "start hook {{.Name}} ({{.Point}})"
+
+["agent.hookTimeout"]
+description = "Error: a hook, a command the user configured to run at a moment of the life of the virtual machine, was still running after its time limit and was ended. Name is the hook's name and Point the moment it runs at, such as boot, both as written in the hook configuration; do not translate them. Timeout is a Go duration such as 10m0s."
+other = "hook {{.Name}} ({{.Point}}) did not finish within {{.Timeout}}"
+
 ["agent.mount"]
 description = "Error: the host directory Dir, a Windows path, could not be made available in the virtual machine. The reason follows after a colon."
 other = "mount {{.Dir}}"
@@ -230,6 +258,10 @@ other = "data directory"
 ["main.diskShrink"]
 description = "Error: the disk of the virtual machine is larger than its configuration asks for, and disks cannot be made smaller. Current and Want are sizes such as 20GiB."
 other = "the disk cannot shrink: it has {{.Current}}, the configuration asks for {{.Want}}"
+
+["main.executable"]
+description = "Error: the background process for the virtual machine could not find the path of its own program, cago.exe, which hooks need. The reason follows after a colon."
+other = "find the path of the cago program"
 
 ["main.hostKey"]
 description = "Error: the SSH host key of the virtual machine that cago recorded when creating it cannot be read. The reason follows after a colon."
