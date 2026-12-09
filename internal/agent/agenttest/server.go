@@ -168,7 +168,7 @@ func (m *Machine) serveSession(bootCtx context.Context, ch ssh.Channel, reqs <-c
 			ok, started = true, true
 			shell := req.Type == "shell"
 			m.record(rec, func(r *Session) { r.Command, r.Shell = p.Command, shell })
-			proc := &process{m: m, sess: s, ctx: s.ctx, stdout: ch, stderr: ch.Stderr(), dir: homeDir, pty: pty, top: true, vars: loginVariables()}
+			proc := &process{m: m, sess: s, ctx: s.ctx, stdout: ch, stderr: ch.Stderr(), dir: homeDir, pty: pty, top: true, vars: loginVariables(), args: []string{"bash"}}
 			var tty *terminal
 			if pty {
 				// The terminal merges both outputs and turns line feeds into

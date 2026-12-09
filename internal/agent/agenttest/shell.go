@@ -87,28 +87,29 @@ type syntaxError struct {
 func (e *syntaxError) Error() string { return e.msg }
 
 // scanParam reads the parameter expansion that starts with the $ at s[i]:
-// $NAME, ${NAME}, $? or ${?}. It returns the parameter's name and the
-// index of the expansion's last byte, or an empty name if this $ is a
-// literal character, as before a blank or at the end. The other
-// expansions ($1, $(...), ${NAME:-...}, ...) stay literal or are refused.
+// $NAME, $?, $#, $0 to $9, or any of these and ${N} (N of several digits)
+// in braces. It returns the parameter's name and the index of the
+// expansion's last byte, or an empty name if this $ is a literal
+// character, as before a blank or at the end. The other expansions
+// ($(...), $@, ${NAME:-...}, ...) stay literal or are refused.
 func scanParam(s string, i, line int) (name string, end int, err error) {
 	switch {
 	case i+1 == len(s):
 		return "", i, nil
-	case s[i+1] == '?':
-		return "?", i + 1, nil
+	case s[i+1] == '?' || s[i+1] == '#' || s[i+1] >= '0' && s[i+1] <= '9':
+		return s[i+1 : i+2], i + 1, nil
 	case s[i+1] == '{':
 		close := strings.IndexByte(s[i+2:], '}')
 		if close >= 0 {
 			name = s[i+2 : i+2+close]
 		}
-		if close < 0 || (!isName(name) && name != "?") {
+		if close < 0 || (!isName(name) && !isDigits(name) && name != "?" && name != "#") {
 			expr := s[i:]
 			if close >= 0 {
 				expr = s[i : i+3+close]
 			}
 			return "", i, &syntaxError{line, fmt.Sprintf(
-				"unsupported syntax `%s' (the stand-in expands only $NAME, ${NAME} and $?)", expr)}
+				"unsupported syntax `%s' (the stand-in expands only $NAME, ${NAME}, $?, $# and positional parameters)", expr)}
 		}
 		return name, i + 2 + close, nil
 	case isNameByte(s[i+1]) && !(s[i+1] >= '0' && s[i+1] <= '9'):

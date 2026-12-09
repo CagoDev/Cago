@@ -130,7 +130,7 @@ agent 在每次启动时、准备工作完成后读取 `hooks.yaml`，修改在�
 
 | | host 钩子 | guest 钩子 |
 |---|---|---|
-| 执行方式 | 直接创建进程。CLI 以 `CREATE_NO_WINDOW` 方式启动 agent，agent 因此拥有一个不可见的控制台；钩子进程继承该控制台，因此不打开控制台窗口 | 通过 agent 与虚拟机的 SSH 连接执行 `bash -lc <脚本>`，环境变量以赋值前缀的形式放在命令之前；不分配 PTY |
+| 执行方式 | 直接创建进程。CLI 以 `CREATE_NO_WINDOW` 方式启动 agent，agent 因此拥有一个不可见的控制台；钩子进程继承该控制台，因此不打开控制台窗口 | 通过新的 SSH 连接执行 `bash -lc 'exec bash -c "$1"' bash <脚本>`：登录 Shell 加载环境配置（如 `PATH`）后，由非登录的 bash 替换它执行脚本。登录 Shell 退出时会执行 `~/.bash_logout`，Debian 中该文件调用的 `clear_console` 在没有终端时失败，使用 `set -e` 的脚本的退出码会因此变为 1，所以脚本不在登录 Shell 中执行。环境变量以赋值前缀的形式放在命令之前；不分配 PTY |
 | 身份 | 当前 Windows 用户 | 虚拟机用户 `cago`（可以使用 `sudo`） |
 | 工作目录 | `vms/<名称>/` | `/home/cago` |
 | 标准输入 | 空 | 空 |

@@ -56,11 +56,24 @@ type unboundError string
 
 func (e unboundError) Error() string { return string(e) + ": unbound variable" }
 
-// value returns the value of parameter name: $? or a variable. An unset
-// variable is empty, or an error under set -u.
+// value returns the value of parameter name: $?, $#, a positional
+// parameter ($0 is the shell's name) or a variable. An unset one is
+// empty, or an error under set -u.
 func (p *process) value(name string) (string, error) {
-	if name == "?" {
+	switch {
+	case name == "?":
 		return strconv.Itoa(p.status), nil
+	case name == "#":
+		return strconv.Itoa(len(p.args) - 1), nil
+	case isDigits(name):
+		n, err := strconv.Atoi(name)
+		if err == nil && n < len(p.args) {
+			return p.args[n], nil
+		}
+		if p.nounset {
+			return "", unboundError("$" + name)
+		}
+		return "", nil
 	}
 	v, ok := p.vars.values[name]
 	if !ok && p.nounset {

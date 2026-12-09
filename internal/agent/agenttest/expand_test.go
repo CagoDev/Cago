@@ -222,14 +222,42 @@ func TestSleepEndsWithTheSession(t *testing.T) {
 	})
 }
 
-// hookCommand builds a command as the agent runs a guest hook: environment
-// assignments in front of bash -lc SCRIPT, every value quoted.
+// hookCommand builds a command as the agent runs a guest hook (hooks.md
+// §5): environment assignments in front of a login shell that execs a
+// non-login bash to run SCRIPT, every value quoted.
 func hookCommand(env [][2]string, script string) string {
 	var command string
 	for _, kv := range env {
 		command += kv[0] + "=" + vm.ShellQuote([]string{kv[1]}) + " "
 	}
-	return command + "bash -lc " + vm.ShellQuote([]string{script})
+	return command + `bash -lc 'exec bash -c "$1"' bash ` + vm.ShellQuote([]string{script})
+}
+
+func TestPositionalParameters(t *testing.T) {
+	t.Parallel()
+	c := guest(t)
+	for _, tc := range []struct {
+		name    string
+		command string
+		want    result
+	}{
+		{name: "name and arguments", command: `bash -c 'echo "$0|$1|$2|$#"' zero one 'two words'`, want: result{stdout: "zero|one|two words|2\n"}},
+		{name: "defaults", command: `bash -c 'echo "[$0]" $#'; sh -c 'echo $0'`, want: result{stdout: "[bash] 0\nsh\n"}},
+		{name: "exec request", command: `echo $0 $# "[$1]"`, want: result{stdout: "bash 0 []\n"}},
+		{name: "unset is empty", command: `bash -c 'echo "[$3]" x$9y' a b`, want: result{stdout: "[] xy\n"}},
+		{name: "braces and two digits", command: `bash -c 'echo ${1}${10} $10 ${#}' zero a 2 3 4 5 6 7 8 9 ten`, want: result{stdout: "aten a0 10\n"}},
+		{name: "split unless quoted", command: `bash -c 'echo $1 "$1"' x 'a  b'`, want: result{stdout: "a b a  b\n"}},
+		{name: "nounset", command: `bash -c 'set -u; echo $1; echo after'`, want: result{stderr: "bash: line 1: $1: unbound variable\n", status: 127}},
+		{name: "nounset allows $0 and $#", command: `bash -c 'set -u; echo $0 $#'`, want: result{stdout: "bash 0\n"}},
+		{name: "exec replaces the login shell", command: `bash -lc 'exec bash -c "$1"; echo no' bash 'echo "$0"; exit 4'`, want: result{stdout: "bash\n", status: 4}},
+		{name: "environment reaches the exec'd shell", command: `A='x y' bash -lc 'exec bash -c "$1"' bash 'echo "$A"'`, want: result{stdout: "x y\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := run(t, c, tc.command, ""); !got.matches(tc.want) {
+				t.Errorf("%s:\n got %+v\nwant %+v", tc.command, got, tc.want)
+			}
+		})
+	}
 }
 
 func TestHookCommands(t *testing.T) {
@@ -247,6 +275,7 @@ func TestHookCommands(t *testing.T) {
 		{readMessage, result{stdout: "VPN down\n"}},
 		{readMessage, result{}},
 		{hookCommand(env, "set -e\nfalse\necho unreachable"), result{status: 1}},
+		{hookCommand(env, "set -e\ntrue\nexit 0"), result{}},
 		{hookCommand(nil, `echo "[$CAGO_HOOK]"`), result{stdout: "[]\n"}},
 	} {
 		if got := run(t, c, step.command, ""); !got.matches(step.want) {

@@ -36,8 +36,9 @@ type process struct {
 	execing bool // the exec builtin is replacing the process
 
 	vars    variables
-	errexit bool // set -e
-	nounset bool // set -u
+	args    []string // $0, the shell's name, then the positional parameters $1...
+	errexit bool     // set -e
+	nounset bool     // set -u
 }
 
 // signalError is the cancellation cause of a program killed by a signal.
@@ -397,8 +398,9 @@ func (p *process) rm(args []string) int {
 // shell runs bash or sh: NAME [-l] -c SCRIPT [ARG0 [ARG...]]. The script
 // runs in a new shell that starts in the working directory with the
 // exported variables as its environment, all of them exported again, and
-// with options off; positional arguments are accepted and ignored, since
-// $1... are not expanded.
+// with options off. ARG0 becomes $0 (NAME without it) and the further
+// arguments $1.... The mount wait script, whose until loop the stand-in
+// cannot parse, is recognized as a whole.
 func (p *process) shell(argv []string) int {
 	name, args := argv[0], argv[1:]
 	command, login := false, false
@@ -419,6 +421,10 @@ func (p *process) shell(argv []string) int {
 	sub := &process{
 		m: p.m, sess: p.sess, ctx: p.ctx, stdin: p.stdin, stdout: p.stdout, stderr: p.stderr,
 		dir: p.dir, pty: p.pty, top: p.top && p.execing, vars: p.vars.environment(),
+		args: []string{name},
+	}
+	if command && len(args) > 1 {
+		sub.args = args[1:]
 	}
 	switch {
 	case !command && len(args) == 0:

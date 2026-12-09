@@ -524,7 +524,12 @@ func (a *agent) runGuestHook(ctx, hookCtx context.Context, p vm.HookPoint, h vm.
 	for _, v := range a.hookEnv(p, h, message, extra) {
 		command.WriteString(v.name + "=" + vm.ShellQuote([]string{v.value}) + " ")
 	}
-	command.WriteString("bash -lc " + vm.ShellQuote([]string{h.Guest}))
+	// A login shell loads the profile, then replaces itself with a non-login
+	// bash that runs the script (hooks.md §5): when a login shell exits it
+	// runs ~/.bash_logout, whose clear_console fails without a terminal
+	// and, with set -e still on from the script, would turn any exit status
+	// into 1.
+	command.WriteString(vm.ShellQuote([]string{"bash", "-lc", `exec bash -c "$1"`, "bash", h.Guest}))
 
 	status, err := runSession(hookCtx, client.SSHClient(), command.String(), out)
 	if err != nil {

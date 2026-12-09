@@ -79,10 +79,11 @@ const (
 //   - Ctrl-D (0x04) ends an interactive shell on a PTY whose input is
 //     still open;
 //   - hook commands, as the agent runs guest hooks (hooks.md §5): a
-//     command NAME='VALUE'... bash -lc 'SCRIPT', quoted with vm.ShellQuote
-//     and with a value holding a space and a single quote, passes the
-//     values to the script as environment variables, prints what the script
-//     echoes and exits with the script's status (3); the file the script
+//     command NAME='VALUE'... bash -lc 'exec bash -c "$1"' bash 'SCRIPT',
+//     quoted with vm.ShellQuote and with a value holding a space and a
+//     single quote, passes the values to the script as environment
+//     variables, prints what the script echoes and exits with the script's
+//     status (3, and 0 for set -e; true; exit 0); the file the script
 //     wrote to "$CAGO_HOOK_MESSAGE" is then printed and removed by
 //     cat 'FILE' 2>/dev/null; rm -f 'FILE', which prints nothing when run
 //     again;
@@ -542,22 +543,32 @@ func (c contract) running(t *testing.T) {
 func (c contract) hookCommands(t *testing.T, client *ssh.Client) {
 	t.Helper()
 	const message = "/tmp/cago-hook-message-contract"
-	var command strings.Builder
+	var env strings.Builder
 	for _, v := range [][2]string{
 		{"CAGO_HOOK", "boot"},
 		{"CAGO_HOOK_NAME", "it's a hook"},
 		{"CAGO_HOOK_MESSAGE", message},
 	} {
-		command.WriteString(v[0] + "=" + vm.ShellQuote([]string{v[1]}) + " ")
+		env.WriteString(v[0] + "=" + vm.ShellQuote([]string{v[1]}) + " ")
 	}
+	// The login shell loads the profile and execs a non-login bash for the
+	// script: a login shell's exit runs ~/.bash_logout, whose clear_console
+	// fails without a terminal and, under set -e, turns any status into 1.
+	hookCommand := func(script string) string {
+		return env.String() + vm.ShellQuote([]string{"bash", "-lc", `exec bash -c "$1"`, "bash", script})
+	}
+
 	const script = "set -eu\n" +
 		"echo \"$CAGO_HOOK_NAME|$CAGO_HOOK\"\n" +
 		"echo \"VPN down\" > \"$CAGO_HOOK_MESSAGE\"\n" +
 		"exit 3\n"
-	command.WriteString("bash -lc " + vm.ShellQuote([]string{script}))
-	hook := command.String()
+	hook := hookCommand(script)
 	if o, stdout, stderr := c.runCommand(t, client, hook); o != (outcome{status: 3}) || stdout != "it's a hook|boot\n" {
 		t.Errorf("%s: %+v, stdout %q, stderr %q; want status 3 and stdout %q", hook, o, stdout, stderr, "it's a hook|boot\n")
+	}
+	success := hookCommand("set -e\ntrue\nexit 0")
+	if o, stdout, stderr := c.runCommand(t, client, success); o != (outcome{}) {
+		t.Errorf("%s: %+v, stdout %q, stderr %q; want status 0", success, o, stdout, stderr)
 	}
 
 	quoted := vm.ShellQuote([]string{message})

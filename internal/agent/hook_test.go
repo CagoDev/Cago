@@ -109,11 +109,22 @@ func (h *harness) guestCommands() []string {
 	return commands
 }
 
+// guestHookCommand returns the end of the command of a guest hook with
+// script, after the environment (hooks.md §5): a login shell, for the
+// profile, that replaces itself with a non-login bash running the script,
+// so that ~/.bash_logout does not run after it.
+func guestHookCommand(script string) string {
+	return " " + vm.ShellQuote([]string{"bash", "-lc", `exec bash -c "$1"`, "bash", script})
+}
+
+// isGuestHook reports whether command runs a guest hook with script.
+func isGuestHook(command, script string) bool {
+	return strings.HasSuffix(command, guestHookCommand(script))
+}
+
 // ranGuest reports whether a guest hook with script ran.
 func (h *harness) ranGuest(script string) bool {
-	return slices.ContainsFunc(h.guestCommands(), func(c string) bool {
-		return strings.HasSuffix(c, " bash -lc "+vm.ShellQuote([]string{script}))
-	})
+	return slices.ContainsFunc(h.guestCommands(), func(c string) bool { return isGuestHook(c, script) })
 }
 
 // hooksUntilRunning returns the hooks that the progress events of sub name
@@ -324,8 +335,8 @@ func TestBootHooksRunAfterCloudInitBeforeRunning(t *testing.T) {
 		}
 		commands := h.guestCommands()
 		cloudInit := slices.Index(commands, "bash -lc 'cloud-init status --wait'")
-		first := slices.IndexFunc(commands, func(c string) bool { return strings.HasSuffix(c, " bash -lc 'echo one'") })
-		second := slices.IndexFunc(commands, func(c string) bool { return strings.HasSuffix(c, " bash -lc 'echo two'") })
+		first := slices.IndexFunc(commands, func(c string) bool { return isGuestHook(c, "echo one") })
+		second := slices.IndexFunc(commands, func(c string) bool { return isGuestHook(c, "echo two") })
 		if cloudInit < 0 || first < cloudInit || second < first {
 			t.Errorf("guest commands = %q, want cloud-init, then the hooks in order", commands)
 		}
@@ -1179,6 +1190,26 @@ func TestGuestHookWhoseConnectionDrops(t *testing.T) {
 		}
 		if s := h.loadState(); s.State != vm.Stopped || errText(s.Err) != errText(err) {
 			t.Errorf("state.json = %+v, want stopped with %v", s, err)
+		}
+	})
+}
+
+func TestGuestHookWithErrexitEndingInExitZeroSucceeds(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		h := newHarness(t, nil)
+		const script = "set -e\necho \"$CAGO_HOOK_NAME\"\nexit 0\n"
+		h.writeHooks("version: 1\nboot:\n  - name: strict\n    guest: |\n      set -e\n      echo \"$CAGO_HOOK_NAME\"\n      exit 0\n")
+		h.start(h.config())
+		h.waitState(vm.Running)
+
+		// The script runs in a non-login bash that the login shell execs
+		// into: nothing runs after it, such as ~/.bash_logout.
+		if !h.ranGuest(script) {
+			t.Errorf("guest commands = %q, want the hook as ...%s", h.guestCommands(), guestHookCommand(script))
+		}
+		if log := h.hooksLog(); !strings.Contains(log, "strict\n") || !strings.Contains(log, "boot strict: ok\n") {
+			t.Errorf("hooks.log:\n%s\nwant the hook's output and its success", log)
 		}
 	})
 }

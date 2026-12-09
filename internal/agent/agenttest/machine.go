@@ -148,12 +148,13 @@ const (
 //
 //   - words with single quotes, double quotes and backslash escapes; inside
 //     double quotes, only \" \ \$ \` and backslash-newline are escapes;
-//   - $NAME, ${NAME} and $? outside single quotes, in words and in
-//     redirection targets. An unset variable is empty; outside double
-//     quotes the value is split at blanks into separate arguments, and a
-//     word that expands to nothing unquoted is dropped. Other forms of
-//     ${...} fail with status 2; $1, $#, $(...), `...`, *, ? and ~ are
-//     literal characters;
+//   - $NAME, $?, $#, $0 to $9, and these and ${N} in braces, outside single
+//     quotes, in words and in redirection targets. $0 is the shell's name,
+//     or ARG0 of bash -c SCRIPT ARG0 ARG..., and $1... the further ARGs;
+//     an unset parameter is empty; outside double quotes the value is
+//     split at blanks into separate arguments, and a word that expands to
+//     nothing unquoted is dropped. Other forms of ${...} fail with status
+//     2; $@, $*, $(...), `...`, *, ? and ~ are literal characters;
 //   - variables: NAME=VALUE words in front of a command are environment
 //     variables of that command and of the shells it starts; a command of
 //     assignments only sets shell variables, which are not exported. A
@@ -169,7 +170,7 @@ const (
 // command fails with status 127 and "command not found" on standard error.
 // The commands are:
 //
-//	bash|sh [-l] -c SCRIPT [ARG...]  run SCRIPT in a new shell (arguments are ignored)
+//	bash|sh [-l] -c SCRIPT [ARG...]  run SCRIPT in a new shell, ARGs as $0, $1...
 //	bash|sh [-l]                     read commands from standard input (see above)
 //	exec COMMAND [ARG...]            run COMMAND, then end the shell with its status
 //	exit [N]                         end the shell
@@ -200,7 +201,7 @@ const (
 //
 // This covers the commands of guestssh (bash -lc SCRIPT with
 // cd -- DIR || exit 125, and exec bash -l), of mount, and of the agent's
-// guest hooks (NAME='VALUE'... bash -lc 'SCRIPT', then
+// guest hooks (NAME='VALUE'... bash -lc 'exec bash -c "$1"' bash 'SCRIPT', then
 // cat 'FILE' 2>/dev/null; rm -f 'FILE' for the hook's message).
 //
 // # File system
