@@ -32,6 +32,10 @@ const (
 	qemuEnv = "CAGO_E2E_QEMU"
 	dirEnv  = "CAGO_E2E_DIR"
 	homeEnv = "CAGO_HOME" // read by cago.exe (cmd/cago/home.go)
+	// langEnv selects the language of cago.exe (architecture.md §2.6). The
+	// harness sets it to English, so that the expected texts do not depend
+	// on the display language of the machine.
+	langEnv = "CAGO_LANG"
 )
 
 // Entries of the end-to-end root and of a run directory.
@@ -457,15 +461,15 @@ type result struct {
 }
 
 // cago runs cago.exe with args in the host directory dir, with stdin as its
-// standard input and the run directory as CAGO_HOME, and waits at most
-// timeout for it.
+// standard input, the run directory as CAGO_HOME and English as its
+// language, and waits at most timeout for it.
 func (e *environment) cago(t *testing.T, dir, stdin string, timeout time.Duration, args ...string) result {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, e.exe, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), homeEnv+"="+e.run)
+	cmd.Env = append(os.Environ(), homeEnv+"="+e.run, langEnv+"=en")
 	cmd.Stdin = strings.NewReader(stdin)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
