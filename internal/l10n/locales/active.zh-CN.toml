@@ -246,6 +246,11 @@ description = "A step of starting the virtual machine Name, shown on standard er
 hash = "sha1-310d2090cf3e199cd624f75a6e0af381791f323f"
 other = "正在启动 {{.Name}}：{{.Stage}}"
 
+["cli.progressHook"]
+description = "Shown on standard error while the virtual machine Name boots and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\"."
+hash = "sha1-655a702e548988896e3671e3e5a5b33fd5f0815a"
+other = "正在启动 {{.Name}}：正在运行钩子 {{.Hook}}"
+
 ["cli.seeHelp"]
 description = "Shown after a mistake on the command line."
 hash = "sha1-89b5c7d8de1dbae4f94825a05ccb7c9eedffaeb9"
@@ -761,6 +766,11 @@ description = "Written to the console while a virtual machine boots before its s
 hash = "sha1-ccca8e0f76e3e79e12fdb9821b1c1c08207538f7"
 other = "{{.Stage}}…"
 
+["tui.stageProgressHook"]
+description = "Written to the console while a virtual machine boots before its shell starts and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\"."
+hash = "sha1-8ce1d063a2c60988e18a9738df22bb73dbdee138"
+other = "正在运行钩子 {{.Hook}}…"
+
 ["tui.stageShortCreatingDisk"]
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the disk is created. A few words."
 hash = "sha1-3bdbe8f44f856d84338e318178cfff8f6a1f7484"
@@ -775,6 +785,11 @@ other = "下载镜像"
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is set up on its first boot. A few words."
 hash = "sha1-4ef22e16527c468fd82b4a6e38d661e87d6b9314"
 other = "首次启动配置"
+
+["tui.stageShortRunningHooks"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the user's hooks (commands run at fixed moments of the boot) are running. A few words."
+hash = "sha1-8ffb8a4d7b1969fcf7d8ec5a2923d50dbbe1e9d2"
+other = "运行钩子"
 
 ["tui.stageShortStartingVM"]
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is started. A few words."
@@ -815,6 +830,11 @@ other = "保存中"
 description = "State column of the table while a virtual machine is being started; short."
 hash = "sha1-b10e5ca8bcb0ad7cbe11e473ea8cb8931c15e6da"
 other = "启动中"
+
+["tui.stateStartingHook"]
+description = "State column of the table while a virtual machine is being started and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\". Short."
+hash = "sha1-ce61123169c5d6700f9a3ef14388c8b57b4fa249"
+other = "启动中（钩子 {{.Hook}}）"
 
 ["tui.stateStartingStage"]
 description = "State column of the table while a virtual machine is being started; Stage is the boot stage in a few words, such as \"waiting for SSH\"."

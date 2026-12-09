@@ -183,7 +183,12 @@ func (m model) listView() string {
 		state := info.State.Text(m.loc)
 		if t, busy := m.busy[info.Name]; busy {
 			text := m.loc.Text(t.op.texts().state, nil)
-			if t.stage != 0 {
+			switch {
+			case t.stage == vm.StageRunningHooks && t.hook != "":
+				// A sentence of its own, not a stage built from the hook's
+				// name, so that translators see it whole.
+				text = m.loc.Text(msgStateStartingHook, l10n.Data{"Hook": t.hook})
+			case t.stage != 0:
 				text = m.loc.Text(msgStateStartingStage, l10n.Data{"Stage": stageShort(m.loc, t.stage)})
 			}
 			state = m.spinner.View() + " " + text
@@ -260,6 +265,7 @@ var (
 	msgStageShortStartingVM       = &i18n.Message{ID: "tui.stageShortStartingVM", Description: "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is started. A few words.", Other: "starting VM"}
 	msgStageShortWaitingForSSH    = &i18n.Message{ID: "tui.stageShortWaitingForSSH", Description: "Boot stage in the state column of the table, inside \"starting (…)\": waiting until the virtual machine accepts SSH. A few words.", Other: "waiting for SSH"}
 	msgStageShortProvisioning     = &i18n.Message{ID: "tui.stageShortProvisioning", Description: "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is set up on its first boot. A few words.", Other: "first-boot setup"}
+	msgStageShortRunningHooks     = &i18n.Message{ID: "tui.stageShortRunningHooks", Description: "Boot stage in the state column of the table, inside \"starting (…)\": the user's hooks (commands run at fixed moments of the boot) are running. A few words.", Other: "running hooks"}
 )
 
 // stageShort names st for the state column, in the language of loc. An
@@ -271,6 +277,7 @@ func stageShort(loc *l10n.Localizer, st vm.Stage) string {
 		vm.StageStartingVM:       msgStageShortStartingVM,
 		vm.StageWaitingForSSH:    msgStageShortWaitingForSSH,
 		vm.StageProvisioning:     msgStageShortProvisioning,
+		vm.StageRunningHooks:     msgStageShortRunningHooks,
 	}[st]
 	if m == nil {
 		return st.String()

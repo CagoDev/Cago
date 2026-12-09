@@ -199,6 +199,10 @@ other = "option -d given more than once"
 description = "A step of starting the virtual machine Name, shown on standard error while it boots. Stage is the step, such as \"Waiting for the virtual machine to boot\"."
 other = "starting {{.Name}}: {{.Stage}}"
 
+["cli.progressHook"]
+description = "Shown on standard error while the virtual machine Name boots and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\"."
+other = "starting {{.Name}}: running hook {{.Hook}}"
+
 ["cli.seeHelp"]
 description = "Shown after a mistake on the command line."
 other = "Run 'cago --help' for usage."
@@ -611,6 +615,10 @@ other = "Saved {{.Name}}; the changes take effect on its next start"
 description = "Written to the console while a virtual machine boots before its shell starts; Stage describes the boot stage, such as \"Creating the disk\"."
 other = "{{.Stage}}…"
 
+["tui.stageProgressHook"]
+description = "Written to the console while a virtual machine boots before its shell starts and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\"."
+other = "Running hook {{.Hook}}…"
+
 ["tui.stageShortCreatingDisk"]
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the disk is created. A few words."
 other = "creating disk"
@@ -622,6 +630,10 @@ other = "downloading image"
 ["tui.stageShortProvisioning"]
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is set up on its first boot. A few words."
 other = "first-boot setup"
+
+["tui.stageShortRunningHooks"]
+description = "Boot stage in the state column of the table, inside \"starting (…)\": the user's hooks (commands run at fixed moments of the boot) are running. A few words."
+other = "running hooks"
 
 ["tui.stageShortStartingVM"]
 description = "Boot stage in the state column of the table, inside \"starting (…)\": the virtual machine is started. A few words."
@@ -654,6 +666,10 @@ other = "saving"
 ["tui.stateStarting"]
 description = "State column of the table while a virtual machine is being started; short."
 other = "starting"
+
+["tui.stateStartingHook"]
+description = "State column of the table while a virtual machine is being started and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\". Short."
+other = "starting (hook {{.Hook}})"
 
 ["tui.stateStartingStage"]
 description = "State column of the table while a virtual machine is being started; Stage is the boot stage in a few words, such as \"waiting for SSH\"."

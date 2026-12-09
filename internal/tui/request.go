@@ -85,7 +85,7 @@ func (r startRequest) cmd(e *env) tea.Cmd {
 		e.spawn(func() {
 			defer cancel()
 			err := e.opts.Service.Start(ctx, r.name, func(p vm.Progress) {
-				j.report(startProgressMsg{name: r.name, stage: p.Stage})
+				j.report(startProgressMsg{name: r.name, stage: p.Stage, hook: p.Hook})
 			})
 			j.finish(opDoneMsg{name: r.name, op: opStart, err: err})
 		})
@@ -193,7 +193,7 @@ func (s *shell) Run() error {
 		Stderr:   o.Out,
 		Terminal: o.NewTerminal(),
 		Progress: func(p vm.Progress) {
-			fmt.Fprintf(o.Out, "%s\r\n", loc.Text(msgStageProgress, l10n.Data{"Stage": p.Stage.Text(loc)}))
+			fmt.Fprintf(o.Out, "%s\r\n", consoleProgress(loc, p))
 		},
 	})
 	// Closing only releases the reader; the session has ended either way.
@@ -213,9 +213,25 @@ var (
 		Description: "Written to the console while a virtual machine boots before its shell starts; Stage describes the boot stage, such as \"Creating the disk\".",
 		Other:       "{{.Stage}}…",
 	}
+	msgStageProgressHook = &i18n.Message{
+		ID:          "tui.stageProgressHook",
+		Description: "Written to the console while a virtual machine boots before its shell starts and runs Hook, the name of one of the user's hooks (commands run at fixed moments of the boot), such as \"install-node\".",
+		Other:       "Running hook {{.Hook}}…",
+	}
 	msgReadConsole = &i18n.Message{
 		ID:          "tui.readConsole",
 		Description: "Error when the console cannot be read; the reason follows.",
 		Other:       "read the console",
 	}
 )
+
+// consoleProgress describes p, a step of booting before the shell starts, in
+// the language of loc. A running hook is named in a sentence of its own, so
+// that each of several hooks is told apart and translators see the whole
+// sentence rather than a stage and a name joined.
+func consoleProgress(loc *l10n.Localizer, p vm.Progress) string {
+	if p.Stage == vm.StageRunningHooks && p.Hook != "" {
+		return loc.Text(msgStageProgressHook, l10n.Data{"Hook": p.Hook})
+	}
+	return loc.Text(msgStageProgress, l10n.Data{"Stage": p.Stage.Text(loc)})
+}

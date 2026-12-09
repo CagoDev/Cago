@@ -388,6 +388,8 @@ func TestStartShowsEveryStageInShortWords(t *testing.T) {
 		{vm.StageStartingVM, "| starting (starting VM)"},
 		{vm.StageWaitingForSSH, "| starting (waiting for SSH)"},
 		{vm.StageProvisioning, "| starting (first-boot setup)"},
+		// Without a hook's name (see TestStartShowsTheRunningHook).
+		{vm.StageRunningHooks, "| starting (running hooks)"},
 	}
 	for _, tt := range tests {
 		m := listed(t, sized(t, newTestModel()), twoVMs(t))
@@ -397,6 +399,31 @@ func TestStartShowsEveryStageInShortWords(t *testing.T) {
 		if !strings.Contains(screen(m), tt.want) {
 			t.Errorf("stage %v: the row does not show %q:\n%s", tt.stage, tt.want, screen(m))
 		}
+	}
+}
+
+func TestStartShowsTheRunningHook(t *testing.T) {
+	t.Parallel()
+	work := mustName(t, "work")
+	m := listed(t, sized(t, newTestModel()), twoVMs(t))
+	m, _ = keys(t, m, "j")
+	m, j, _ := starting(t, m, work, "s")
+	m, cmd := next(t, m, j, startProgressMsg{name: work, stage: vm.StageRunningHooks, hook: "install-node"})
+	if cmd == nil {
+		t.Error("hook progress does not wait for more")
+	}
+	if want := "| starting (hook install-node)"; !strings.Contains(screen(m), want) {
+		t.Errorf("the row does not show %q:\n%s", want, screen(m))
+	}
+	// Every hook is reported in turn; the row follows.
+	m, _ = next(t, m, j, startProgressMsg{name: work, stage: vm.StageRunningHooks, hook: "warm-cache"})
+	if want := "| starting (hook warm-cache)"; !strings.Contains(screen(m), want) {
+		t.Errorf("the row does not show %q:\n%s", want, screen(m))
+	}
+	// A later stage has no hook, and the name of the last one goes away.
+	m, _ = next(t, m, j, startProgressMsg{name: work, stage: vm.StageWaitingForSSH})
+	if got := screen(m); !strings.Contains(got, "| starting (waiting for SSH)") || strings.Contains(got, "warm-cache") {
+		t.Errorf("the row does not show the stage without the hook:\n%s", got)
 	}
 }
 

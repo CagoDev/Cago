@@ -290,6 +290,23 @@ func TestRunReportsBootProgressOnStderr(t *testing.T) {
 	}
 }
 
+func TestRunReportsTheRunningHookOnStderr(t *testing.T) {
+	t.Parallel()
+	s := newStdio(t)
+	rec := &recorder{}
+	run(t.Context(), testEnv(s, []string{"-d", "work", "--", "true"}), rec.sessions())
+	rec.opts.Progress(vm.Progress{Stage: vm.StageRunningHooks, Hook: "install-node"})
+	rec.opts.Progress(vm.Progress{Stage: vm.StageRunningHooks, Hook: "warm-cache"})
+	// Without a name, as no agent sends it, the stage is shown like any other.
+	rec.opts.Progress(vm.Progress{Stage: vm.StageRunningHooks})
+	want := "cago: starting work: running hook install-node\n" +
+		"cago: starting work: running hook warm-cache\n" +
+		"cago: starting work: Running hooks\n"
+	if errOut := read(t, s.err); errOut != want {
+		t.Errorf("stderr = %q, want %q", errOut, want)
+	}
+}
+
 func TestRunReportsCagoErrors(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
