@@ -33,8 +33,9 @@ AI Agent 工具（如 Claude Code、Codex）直接在宿主机上运行时，可
 | 启动、停止虚拟机 | TUI |
 | 进入虚拟机终端 | TUI，或命令行 `cago -d <名称>` |
 | 在虚拟机内执行一条命令 | 命令行 `cago -d <名称> -- <命令> [参数...]` |
+| 在虚拟机生命周期的固定时刻执行用户的命令（钩子） | 配置文件 `vms/<名称>/hooks.yaml`，见 [hooks.md](hooks.md) |
 
-以下功能不在当前版本范围内：指定任意宿主机目录挂载、网络代理与访问策略、用户自定义的虚拟机初始化配置、多发行版镜像。
+以下功能不在当前版本范围内：指定任意宿主机目录挂载、网络代理与访问策略、多发行版镜像。
 
 ### 2.2 命令行
 
@@ -274,9 +275,9 @@ QEMU 的 9p 文件共享目前不支持 Windows 宿主机：相关补丁已于 2
 - 创建用户 `cago`，并写入 SSH 公钥；
 - 安装 `sshfs`。
 
-这些配置由 Cago 内部生成，不对用户开放。由于需要安装软件包，虚拟机首次启动时必须能够访问网络。
+这些配置由 Cago 内部生成，不对用户开放。由于需要安装软件包，虚拟机首次启动时必须能够访问网络。用户的初始化操作通过钩子执行（见 [hooks.md](hooks.md)），不写入 `cidata.iso`。
 
-agent 通过轮询 SSH 是否可用，并检查 cloud-init 是否执行完毕，来判断虚拟机是否就绪。
+agent 通过轮询 SSH 是否可用，并检查 cloud-init 是否执行完毕，来判断虚拟机是否就绪。配置了钩子时，`first-boot` 和 `boot` 钩子执行完毕后，虚拟机才进入运行状态。
 
 ### 4.7 QEMU 的分发
 
@@ -341,14 +342,16 @@ QEMU 的源码和构建配置位于 [CagoDev/QEMU](https://github.com/CagoDev/QE
 ├── config.yaml              # 全局配置
 ├── vms/                     # 虚拟机配置
 │   └── <名称>/
-│       └── vm.yaml
+│       ├── vm.yaml
+│       └── hooks.yaml       # 钩子配置（可选），见 hooks.md
 ├── data/                    # 虚拟机数据
 │   └── <名称>/
 │       ├── disk.qcow2       # 系统盘
 │       ├── cidata.iso       # cloud-init 数据
 │       ├── state.json       # 运行状态，仅由 agent 写入
 │       ├── known_hosts      # 虚拟机的 SSH 主机密钥
-│       └── logs/
+│       ├── first-boot-pending  # 首次启动尚未完成的标记，见 hooks.md §3
+│       └── logs/            # agent、QEMU、串口和钩子的日志
 ├── images/                  # 基础镜像缓存
 ├── runtime/
 │   └── qemu/<版本>/         # 随 Cago 分发的 QEMU
@@ -363,7 +366,7 @@ QEMU 的源码和构建配置位于 [CagoDev/QEMU](https://github.com/CagoDev/QE
 
 #### 4.8.2 配置文件
 
-- 每个虚拟机的配置放在 `vms/<名称>/` 目录下。当前版本只有 `vm.yaml` 一个文件；以后增加的配置按用途使用固定的文件名（例如 `network.yaml`），除 `vm.yaml` 外均为可选文件，缺失时使用默认值。不采用"目录下所有文件按顺序合并"的方式，以便出错时可以直接定位到具体文件。
+- 每个虚拟机的配置放在 `vms/<名称>/` 目录下。当前版本有 `vm.yaml` 和 `hooks.yaml` 两个文件；配置按用途使用固定的文件名（例如 `hooks.yaml`、以后的 `network.yaml`），除 `vm.yaml` 外均为可选文件，缺失时使用默认值。不采用"目录下所有文件按顺序合并"的方式，以便出错时可以直接定位到具体文件。
 - 虚拟机配置不继承全局配置，每个虚拟机的配置都是完整的。
 - 每个配置文件独立写入：先写入临时文件，再通过重命名替换原文件，避免写入中断时留下损坏的文件。
 - 每个配置文件都包含 `version` 字段，用于在格式变化时进行迁移；当前版本为 1。`state.json` 也包含该字段，但版本号独立于配置文件：版本 2 在记录失败原因的英文文本（`error`）之外，增加了同一错误的编码形式（`failure`），使界面能够按所选语言显示该原因（见 [code-structure.md](code-structure.md) §7.4）。只有记录了失败原因时才写入版本 2，其他情况仍写入版本 1，因为版本 1 已能完整表示这些状态。较早版本的 Cago 不能读取版本 2 的 `state.json`，会报告其版本高于所支持的版本；读取版本 1 的 `state.json` 时，`error` 中的文本按原样显示。
@@ -406,7 +409,7 @@ disk: 20GiB
 | 终端 | `golang.org/x/term` | raw 模式与终端尺寸 |
 | Windows API | `golang.org/x/sys/windows` | Job Object、ACL、进程创建 |
 | 命名管道 | `github.com/Microsoft/go-winio` | CLI 与 agent 之间的通信 |
-| 网络栈 | `github.com/containers/gvisor-tap-vsock`（Apache-2.0）、`gvisor.dev/gvisor`（Apache-2.0） | 使用 `virtualnetwork` 包 |
+| 网络栈 | `github.com/containers/gvisor-tap-vsock`（Apache-2.0）、`gvisor.dev/gvisor`（Apache-2.0） | 使用 `tap`、`dhcp`、`dns`、`forwarder` 等组件，不使用 `virtualnetwork` 包（见 §4.3） |
 | SFTP | `github.com/pkg/sftp`（BSD-2-Clause） | 使用 request server |
 | QMP | 自行实现 | 协议简单，自行实现便于控制连接方式；备选 `github.com/digitalocean/go-qemu/qmp` |
 | ISO9660 | 自行实现（`seed` 包内）；`github.com/kdomanski/iso9660` 仅在测试中用于读回镜像 | 生成 cloud-init 数据盘。自行实现可以完全在内存中生成镜像，不创建临时文件 |
@@ -429,7 +432,7 @@ Go 模块路径为 `github.com/CagoDev/cago`。各依赖的具体版本在引入
 | 冒充虚拟机 | 虚拟机的 SSH 主机密钥由 Cago 生成并预先记录，每次连接都严格核对，没有"首次连接即信任" | `seed`、`guestssh` |
 | 登录凭据 | 私钥只保存在宿主机上，只允许当前用户读取 | `guestssh`、`platform` |
 
-Cago 提供安全的默认行为，但不限制用户主动开放的范围。例如，用户在磁盘根目录下执行 `cago -d` 时，Cago 会按用户的选择挂载整个磁盘。
+Cago 提供安全的默认行为，但不限制用户主动开放的范围。例如，用户在磁盘根目录下执行 `cago -d` 时，Cago 会按用户的选择挂载整个磁盘。同样，钩子（见 [hooks.md](hooks.md)）以用户的权限执行用户配置的命令，Cago 不限制其内容。
 
 ## 参考资料
 

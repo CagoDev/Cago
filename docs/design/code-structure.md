@@ -35,7 +35,7 @@
 
 ### 1.4 替身只用于真正的外部边界
 
-测试优先使用真实实现。Cago 自己的代码在测试中一律使用真实实现，只有无法在快速测试中运行的外部系统才使用替身。当前唯一的替身是**虚拟机**（QEMU 及其中运行的 Linux），见 §2.2。
+测试优先使用真实实现。Cago 自己的代码在测试中一律使用真实实现，只有无法在快速测试中运行的外部系统才使用替身。当前的替身是**虚拟机**（QEMU 及其中运行的 Linux），以及 `agent` 在 `synctest` 测试中创建 host 钩子进程的函数，见 §2.2。
 
 替身的行为可能逐渐偏离真实实现（漂移），因此唯一的替身由契约测试约束（见 §6.5）。
 
@@ -71,13 +71,13 @@ e2e/                   端到端测试（构建标签 e2e）
 
 | 包 | 职责 | 对外提供（示意） |
 |---|---|---|
-| `vm` | 纯逻辑，不进行任何 I/O。名称校验、规格校验与默认值、状态机、事件类型、宿主机路径到虚拟机路径的映射、命令参数的 POSIX 转义、退出码约定 | `ParseName`、`Spec`、`State`、`Event`、`GuestPath`、`ShellQuote` |
+| `vm` | 纯逻辑，不进行任何 I/O。名称校验、规格校验与默认值、状态机、事件类型、宿主机路径到虚拟机路径的映射、命令参数的 POSIX 转义、退出码约定、钩子的定义与校验 | `ParseName`、`Spec`、`State`、`Event`、`GuestPath`、`ShellQuote`、`Hooks` |
 | `app` | 实现用例，是 CLI 和 TUI 唯一调用的业务入口。负责把各个包组合成完整的操作 | `Service`（`List`、`Create`、`Update`、`Delete`、`Start`、`Stop`、`Enter`、`Exec`、`Watch`） |
 | `tui` | 只负责界面状态和渲染，通过 `app` 执行所有操作 | `New(...)` 返回 Bubble Tea 程序 |
 | `cli` | 解析命令行参数，调用 `app` 或启动 `tui`，把结果转换为退出码 | `Run(args, stdio) int` |
 | `api` | CLI 与 agent 之间的消息格式（命名管道上的 HTTP + JSON）。同时提供客户端和服务端，保证两端使用同一份定义 | `NewClient`、`NewHandler`、`Backend` |
-| `agent` | agent 进程的主体：启动虚拟机，等待就绪，处理挂载和 SSH 连接请求，驱动状态机并发出事件 | `Run(ctx, Config) error`；使用方接口 `Machine` |
-| `store` | `~/.cago` 的目录布局，配置与状态文件的原子写入、格式迁移。文件锁需要系统 API，由 `platform` 提供 | `Store`（`Create`、`List`、`Load`、`Save`、`Delete`、`VMPaths`、`SaveState`、`LoadState`） |
+| `agent` | agent 进程的主体：启动虚拟机，等待就绪，执行钩子，处理挂载和 SSH 连接请求，驱动状态机并发出事件 | `Run(ctx, Config) error`；使用方接口 `Machine` |
+| `store` | `~/.cago` 的目录布局，配置与状态文件的原子写入、格式迁移，钩子配置的读取与首次启动标记。文件锁需要系统 API，由 `platform` 提供 | `Store`（`Create`、`List`、`Load`、`Save`、`Delete`、`VMPaths`、`SaveState`、`LoadState`、`LoadHooks`） |
 | `image` | 下载基础镜像，支持断点续传，校验 sha512，管理缓存 | `Cache.Ensure(ctx) (path, error)` |
 | `seed` | 根据输入生成 cloud-init 的各个文件和 ISO 镜像 | `Build(Config) ([]byte, error)` |
 | `qemu` | 组装 QEMU 命令行，启动和停止进程，QMP 通信，调用 `qemu-img` 创建磁盘，把 QEMU 连接到网络栈 | `Machine`（`Start`、`Stop`、`Wait`、`DialGuest`）、`CreateDisk` |
@@ -112,6 +112,7 @@ e2e/                   端到端测试（构建标签 e2e）
 | `image` | HTTP 客户端连接到内存中的处理函数，不监听端口 |
 | `api` | 客户端与服务端通过内存连接直接相连 |
 | `guestssh`、`mount` | 连接进程内的 SSH 服务器；挂载根目录使用 `t.TempDir()` |
+| `agent` → host 钩子进程 | agent 的大部分测试在 `synctest` 中运行，无法等待真实进程，因此创建 host 钩子进程的函数在这些测试中替换为进程内的实现（与挂载的启动函数相同，是 `agent` 包内的未导出字段，不定义接口）。真实的进程创建由 `agent` 中不使用 `synctest` 的测试（以测试程序自身作为钩子程序）、`systemtest` 和端到端测试覆盖，见 [hooks.md](hooks.md) §10 |
 | 时间 | 使用 `testing/synctest` 的假时钟（见 §6.3），业务代码直接使用 `time` 包，不注入时钟 |
 
 ---
