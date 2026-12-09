@@ -7,6 +7,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/CagoDev/cago/internal/platform"
 )
 
 // newTerminalJob creates a Job Object like the ones terminals put their
@@ -112,6 +114,37 @@ func TestSpawnDetachedStaysInJobThatForbidsBreakaway(t *testing.T) {
 	closeJob()
 	if ev, err := windows.WaitForSingleObject(gc, 5000); ev != windows.WAIT_OBJECT_0 {
 		t.Errorf("grandchild still running after the job was closed (wait = %#x, %v)", ev, err)
+	}
+}
+
+// TestSpawnDetachedBreaksAwayFromBreakawayJob checks the jobs of the agent
+// and of its host hooks: closing one ends the processes in it, but a
+// process started from it with SpawnDetached, such as the agent of another
+// virtual machine, keeps running.
+func TestSpawnDetachedBreaksAwayFromBreakawayJob(t *testing.T) {
+	t.Parallel()
+	ctx := testContext(t)
+
+	job, err := platform.NewBreakawayJob()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { job.Close() })
+	h := startHelper(t, "spawn")
+	if err := job.Assign(h.cmd.Process); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.stdin.Write([]byte{'\n'}); err != nil {
+		t.Fatalf("signal helper: %v", err)
+	}
+	gc := openGrandchild(t, h)
+
+	if err := job.Close(); err != nil {
+		t.Fatal(err)
+	}
+	h.waitExited(t, ctx)
+	if ev, err := windows.WaitForSingleObject(gc, 0); ev != uint32(windows.WAIT_TIMEOUT) {
+		t.Errorf("grandchild did not survive the job (wait = %#x, %v)", ev, err)
 	}
 }
 
