@@ -47,6 +47,7 @@ func TestPathsFollowTheDataDirectoryLayout(t *testing.T) {
 	j := filepath.Join
 
 	dirs := map[string][2]string{
+		"Home":       {s.Home(), home},
 		"ImagesDir":  {s.ImagesDir(), j(home, "images")},
 		"RuntimeDir": {s.RuntimeDir(), j(home, "runtime")},
 		"SSHDir":     {s.SSHDir(), j(home, "ssh")},

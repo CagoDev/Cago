@@ -28,3 +28,7 @@ func Open(home string) (*Store, error) {
 	}
 	return &Store{home: filepath.Clean(home)}, nil
 }
+
+// Home returns the data directory, as given to Open but cleaned. Hooks
+// receive it in CAGO_HOME (hooks.md §7).
+func (s *Store) Home() string { return s.home }
