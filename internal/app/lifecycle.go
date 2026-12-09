@@ -41,10 +41,11 @@ const (
 	maxLaunches      = 3
 	// exitTimeout bounds the wait for an agent to go away: for its stop to
 	// complete and for the agent to exit and release its lock. A stop takes
-	// the agent at most 95 seconds (hooks.md §8): 15 for the pre-stop hooks,
-	// 60 for the virtual machine to shut down (the default StopTimeout), 15
-	// for the post-stop hooks and 5 to shut down its api server. Two
-	// minutes leave a margin for the agent to exit.
+	// the agent about 95 seconds at most (hooks.md §8): 15 for the pre-stop
+	// hooks, 60 for the virtual machine to shut down (the default
+	// StopTimeout), 15 for the post-stop hooks and 5 to shut down its api
+	// server, plus a few seconds for ending the hooks and collecting their
+	// output. Two minutes leave a margin for the agent to exit.
 	exitTimeout = 2 * time.Minute
 )
 

@@ -36,6 +36,7 @@
 - `pre-stop` 只在用户请求停止时执行。虚拟机自行关机或崩溃时不执行 `pre-stop`，只执行 `post-stop`。
 - `ready` 钩子在停止开始时被终止。
 - `post-stop` 在 agent 仍持有虚拟机的锁时执行，因此不会与下一次启动重叠。agent 进程被强制结束时，`post-stop` 不会执行。
+- `post-stop` 在每次启动的最后都会执行，包括 QEMU 从未启动的情况（例如 `pre-start` 阻止了启动），以及停止超时、QEMU 可能仍在运行的情况（之后 QEMU 随 agent 退出而终止）。
 
 ### 2.1 阻止启动
 
@@ -139,9 +140,9 @@ agent 在每次启动时、准备工作完成后读取 `hooks.yaml`，修改在�
 
 `hooks.log` 中每个钩子的输出前后各有一行由 agent 写入的说明，包含挂载点、钩子名称、时间和结果。
 
-host 钩子的进程放入一个为该次执行创建的 Job Object，超时或被终止时关闭该 Job Object，从而终止整棵进程树。钩子正常结束时不关闭该 Job Object：钩子在后台启动的进程（例如 `ready` 钩子启动的常驻程序）继续运行，直到虚拟机停止、agent 退出时随 agent 自身的 Job Object 一起终止。钩子进程在启动后才加入该 Job Object，在此之前的极短时间内创建的子进程不在其中；这些进程仍属于 agent 自身的 Job Object，随 agent 退出而终止。
+host 钩子的进程放入一个为该次执行创建的 Job Object，超时或被终止时关闭该 Job Object，从而终止整棵进程树。钩子正常结束时不关闭该 Job Object：钩子在后台启动的进程（例如 `ready` 钩子启动的常驻程序）继续运行，直到虚拟机停止时随 agent 一起终止。钩子的 Job Object 和 agent 自身的 Job Object 都允许进程以 `CREATE_BREAKAWAY_FROM_JOB` 方式脱离，因此钩子通过 `cago` 启动的其他虚拟机，其 agent 不受影响；其他进程不请求脱离，仍留在其中。钩子进程在启动后才加入该 Job Object，在此之前的极短时间内创建的子进程不在其中；这些进程仍属于 agent 自身的 Job Object，随 agent 退出而终止。
 
-guest 钩子的原因文件位于虚拟机的 `/tmp` 下，文件名由 agent 随机生成。钩子结束后，agent 通过同一个 SSH 连接读取并删除该文件。host 钩子的原因文件位于 `data/<名称>/` 下，钩子结束后由 agent 读取并删除；钩子失败、超时或被终止时同样删除。
+guest 钩子的原因文件位于虚拟机的 `/tmp` 下，文件名由 agent 随机生成。钩子结束后，agent 读取并删除该文件；钩子超时后，agent 通过新的连接删除该文件。钩子因停止请求而被终止时，agent 不再清理该文件，以免延长停止；`/tmp` 在虚拟机重启时清空。host 钩子的原因文件位于 `data/<名称>/` 下，钩子结束后由 agent 读取并删除；钩子失败、超时或被终止时同样删除。
 
 ## 6. 进度与错误
 

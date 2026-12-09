@@ -145,6 +145,7 @@ cago.exe（CLI / TUI，无状态）
    ▼
 cago.exe agent <名称>（每个虚拟机一个，生命周期与虚拟机一致）
    ├─ QEMU 子进程（通过 Job Object 绑定，agent 退出时 QEMU 随之终止）
+   ├─ host 钩子进程（见 hooks.md，同样随 agent 终止）
    ├─ 用户态网络栈（gvisor-tap-vsock）
    ├─ 到虚拟机的 SSH 连接（用于目录挂载）
    └─ SFTP 服务（为每个挂载提供宿主机文件访问）
