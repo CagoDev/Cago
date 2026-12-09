@@ -139,7 +139,7 @@ agent 在每次启动时、准备工作完成后读取 `hooks.yaml`，修改在�
 
 `hooks.log` 中每个钩子的输出前后各有一行由 agent 写入的说明，包含挂载点、钩子名称、时间和结果。
 
-host 钩子的进程放入一个为该次执行创建的 Job Object，超时或被终止时关闭该 Job Object，从而终止整棵进程树。钩子进程在启动后才加入该 Job Object，在此之前的极短时间内创建的子进程不在其中；这些进程仍属于 agent 自身的 Job Object，随 agent 退出而终止。
+host 钩子的进程放入一个为该次执行创建的 Job Object，超时或被终止时关闭该 Job Object，从而终止整棵进程树。钩子正常结束时不关闭该 Job Object：钩子在后台启动的进程（例如 `ready` 钩子启动的常驻程序）继续运行，直到虚拟机停止、agent 退出时随 agent 自身的 Job Object 一起终止。钩子进程在启动后才加入该 Job Object，在此之前的极短时间内创建的子进程不在其中；这些进程仍属于 agent 自身的 Job Object，随 agent 退出而终止。
 
 guest 钩子的原因文件位于虚拟机的 `/tmp` 下，文件名由 agent 随机生成。钩子结束后，agent 通过同一个 SSH 连接读取并删除该文件。host 钩子的原因文件位于 `data/<名称>/` 下，钩子结束后由 agent 读取并删除；钩子失败、超时或被终止时同样删除。
 
